@@ -164,6 +164,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   because its `watchdog_reset()` call was never updated for the required `chip`
   argument. The runner now takes `--chip` like `run_hil.py` and records it in
   the summary.
+- Stop recompiling the framework on every PlatformIO build: `generate_version.py`
+  also runs as a `post:` script and adds the build time and commit to project
+  sources only.
 
 ### Changed
 
