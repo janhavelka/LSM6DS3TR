@@ -44,6 +44,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cases. New FIFO hardware qualification is **NOT RUN**; external sources,
   unrelated event engines and other omitted features stay unsupported.
 
+- Added native behavioral coverage for parameterized transaction ceilings,
+  their read/write enforcement, settling-state admission, FIFO high bits,
+  gyro readiness, low-power temperature cadence, and diagnostic guards. The
+  fake FIFO encoder now uses independent wire masks; the shipped decode was
+  already correct.
+
 ### Changed
 
 - Unified author, copyright and contact metadata: THYMOS Solution s.r.o.,
@@ -91,6 +97,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   deadlines and exactly-once terminal results. Additive features select minor
   version 2.2.0 in package metadata and regenerate version artifacts; these
   changes remain unreleased, with no release tag or publication.
+
+- Documented that `getDesiredProfile()`/`getVerifiedProfile()` can return
+  `NOT_BOUND`, and restated `ConfigurationState::APPLYING` as "writing or
+  verifying" to match the read-only reconcile that publishes it.
+
+**Documentation**
+
+- Scoped retained HIL evidence to its actual tested revision, not current
+  `main`, and added the IDF checker mutation tests to both guard command lists.
+- Rechecked all 11 original audit findings on 2026-09-08 and documented the
+  remaining configuration-settling defect found while reviewing finding 2.4,
+  its minimal fix, regression evidence, and fresh validation results in
+  `docs/CODE_AUDIT.md`.
+- Re-verified all 11 original code-audit findings against synchronized `main`
+  on 2026-09-05. Refreshed `docs/CODE_AUDIT.md` with current code evidence,
+  simpler-solution decisions, independent edge-case checks, and explicit
+  validation limits; all findings were already resolved in the reviewed source.
+- Completed the repository-only source-backed audit worklist as the
+  `docs/CODE_AUDIT.md` finding-by-finding resolution report, including
+  corrections to three proposed remedies and exact closure evidence.
+- Recorded in the ambiguity ledger that `CTRL3_C.BOOT` self-clearing is a
+  hardware observation, not a documented ST guarantee. ST attaches the
+  automatic-clear statement to `SW_RESET` only.
+- Replaced the accumulating per-release HIL evidence log with the single
+  campaign that validates the current source, and generalized the
+  third-party-specific integration section into a portable host-firmware
+  integration boundary.
+
+### Removed
+
+- Removed the vestigial `mayChangeConfiguration` parameter from `_writeByte()`;
+  all call sites passed `true`, so the flag suggested configuration-neutral
+  writes that do not exist.
+- Removed a dead store in `_pollOne()`: `poll()` is the sole authority for
+  `PollResult::transactionsUsed` because only it knows the caller's budget.
+- Removed unused boolean return values from the owner-soak start helpers; start
+  rejection is already handled internally as a terminal harness failure.
 
 ### Fixed
 
@@ -168,54 +211,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   also runs as a `post:` script and adds the build time and commit to project
   sources only.
 
-### Changed
-
-- Added native behavioral coverage for parameterized transaction ceilings,
-  their read/write enforcement, settling-state admission, FIFO high bits,
-  gyro readiness, low-power temperature cadence, and diagnostic guards. The
-  fake FIFO encoder now uses independent wire masks; the shipped decode was
-  already correct.
-- Removed the vestigial `mayChangeConfiguration` parameter from `_writeByte()`;
-  all call sites passed `true`, so the flag suggested configuration-neutral
-  writes that do not exist.
-- Removed a dead store in `_pollOne()`: `poll()` is the sole authority for
-  `PollResult::transactionsUsed` because only it knows the caller's budget.
-- Removed unused boolean return values from the owner-soak start helpers; start
-  rejection is already handled internally as a terminal harness failure.
 - Corrected the `gyroSettleSamples` source citation to AN5130 Tables 15/16; the
   previous comment named Table 13, which is the accelerometer table and has no
   FTYPE column. The returned counts were already correct.
-- Documented that `getDesiredProfile()`/`getVerifiedProfile()` can return
-  `NOT_BOUND`, and restated `ConfigurationState::APPLYING` as "writing or
-  verifying" to match the read-only reconcile that publishes it.
 
-### Documentation
+**Documentation**
 
-- Scoped retained HIL evidence to its actual tested revision, not current
-  `main`, and added the IDF checker mutation tests to both guard command lists.
 - Corrected the reset/boot guard comment to distinguish the vendor's 15 ms
   BOOT interval from the conservative SW_RESET policy, and corrected the
   audit report's attribution of mismatch-clearing evidence to reconciliation.
-- Rechecked all 11 original audit findings on 2026-09-08 and documented the
-  remaining configuration-settling defect found while reviewing finding 2.4,
-  its minimal fix, regression evidence, and fresh validation results in
-  `docs/CODE_AUDIT.md`.
-- Re-verified all 11 original code-audit findings against synchronized `main`
-  on 2026-09-05. Refreshed `docs/CODE_AUDIT.md` with current code evidence,
-  simpler-solution decisions, independent edge-case checks, and explicit
-  validation limits; all findings were already resolved in the reviewed source.
-- Completed the repository-only source-backed audit worklist as the
-  `docs/CODE_AUDIT.md` finding-by-finding resolution report, including
-  corrections to three proposed remedies and exact closure evidence.
 - Repaired stale repository-audit and changelog links exposed by the strict
   Doxygen and package-contract validation passes.
-- Recorded in the ambiguity ledger that `CTRL3_C.BOOT` self-clearing is a
-  hardware observation, not a documented ST guarantee. ST attaches the
-  automatic-clear statement to `SW_RESET` only.
-- Replaced the accumulating per-release HIL evidence log with the single
-  campaign that validates the current source, and generalized the
-  third-party-specific integration section into a portable host-firmware
-  integration boundary.
 - Corrected seven off-by-one/two datasheet page citations in the chip-reference
   register map, added the missing ESP32-S2 build/upload step to the HIL guide,
   brought the `AGENTS.md` repository tree and target statement up to date, and
@@ -485,6 +491,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Library packages use an explicit minimal export whitelist, with archive
   contents enforced by a CI contract check.
 
+**Documentation**
+
+- Re-audited every TunnelMonitor suitability finding against the version 2
+  API and the authoritative local TunnelMonitor-node ownership/capacity
+  contracts.
+- Documented operation classes, transaction/deadline behavior, concurrency,
+  ISR restrictions, cancellation, ambiguous effects, provenance, migration,
+  TunnelMonitor-node ownership fit, physical validation, and the remaining
+  product decisions.
+- Recorded the completed one-hour ESP32-S3 owner-path HIL result: 35,988
+  samples and 54,459 successful transport callbacks with zero failures.
+
+### Removed
+
+- Removed completed TunnelMonitor audit/fit artifacts and obsolete version 1
+  HIL evidence from the current documentation set; their history remains in
+  Git rather than appearing as version 2 validation.
+- Removed duplicate generated text and derived summaries for optional vendor
+  design-tip PDFs. The original PDFs remain available as source material.
+- Synchronous `begin()`/`end()`/`recover()`, `tick()`, synchronous setters and
+  reads, cached measurement getters, driver-owned `OFFLINE` admission policy,
+  and blocking self-test/calibration APIs.
+- The incomplete FIFO acquisition/configuration surface and raw interrupt/event
+  configuration claims. FIFO purge remains explicitly destructive maintenance.
+- Stale broad CLI helpers and version 1 command-contract requirements.
+- The version 1-only HIL runner and obsolete evidence. Version 2 now has
+  separate targeted CLI and low-output owner-soak procedures.
+
 ### Fixed
 
 - Fixed GitHub Actions documentation generation by installing Graphviz and by
@@ -549,34 +583,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Removed unrelated TunnelMonitor dependency-pin generation from the library's
   version metadata script.
 
-### Removed
-
-- Removed completed TunnelMonitor audit/fit artifacts and obsolete version 1
-  HIL evidence from the current documentation set; their history remains in
-  Git rather than appearing as version 2 validation.
-- Removed duplicate generated text and derived summaries for optional vendor
-  design-tip PDFs. The original PDFs remain available as source material.
-- Synchronous `begin()`/`end()`/`recover()`, `tick()`, synchronous setters and
-  reads, cached measurement getters, driver-owned `OFFLINE` admission policy,
-  and blocking self-test/calibration APIs.
-- The incomplete FIFO acquisition/configuration surface and raw interrupt/event
-  configuration claims. FIFO purge remains explicitly destructive maintenance.
-- Stale broad CLI helpers and version 1 command-contract requirements.
-- The version 1-only HIL runner and obsolete evidence. Version 2 now has
-  separate targeted CLI and low-output owner-soak procedures.
-
-### Documentation
-
-- Re-audited every TunnelMonitor suitability finding against the version 2
-  API and the authoritative local TunnelMonitor-node ownership/capacity
-  contracts.
-- Documented operation classes, transaction/deadline behavior, concurrency,
-  ISR restrictions, cancellation, ambiguous effects, provenance, migration,
-  TunnelMonitor-node ownership fit, physical validation, and the remaining
-  product decisions.
-- Recorded the completed one-hour ESP32-S3 owner-path HIL result: 35,988
-  samples and 54,459 successful transport callbacks with zero failures.
-
 ## [1.2.0] - 2026-06-25
 
 ### Added
@@ -606,18 +612,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   words as empty even if the empty flag is not set.
 - Arduino and ESP-IDF CLI `selftest` commands now call the core self-test API.
 
+**Documentation**
+
+- Documented the staged poll clock contract, `poll(..., 0)` no-progress
+  behavior, CLI job grammar, job cancel caveat, HIL evidence, and remaining
+  release gates.
+
 ### Fixed
 
 - Transport callback `IN_PROGRESS` leakage is normalized to `I2C_BUSY` and
   tracked as a transport failure.
 - README transport callback sample now applies `timeoutMs` and points to the
   tested example transport helper.
-
-### Documentation
-
-- Documented the staged poll clock contract, `poll(..., 0)` no-progress
-  behavior, CLI job grammar, job cancel caveat, HIL evidence, and remaining
-  release gates.
 
 ## [1.1.0] - 2026-05-17
 
