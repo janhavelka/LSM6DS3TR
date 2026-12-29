@@ -74,14 +74,17 @@ the owner grants a callback.
 
 The [native regressions](../test/test_filter_operations.cpp) observed
 `waiting == true` with both budgets at every millisecond from 1 through 10.
-At 11 ms budget zero reported false without I/O. At that same timestamp
-budget one read status once. The tests cover configure, reset, boot, recovery,
+At 11 ms both budgets reported false. Budget zero left the status read
+pending and budget one performed it once at the same timestamp.
+The tests cover configure, reset, boot, recovery,
 a second miss, cancellation and deadline expiry. Self-test restoration
 remained a passing control. All 256 native tests passed.
 
-A separate before/after comparison matched all 531 fake transfers and their
-timestamps. With one injected miss, configure used 90 callbacks, reset and
-boot used 95 each, recovery used 94 and five-sample self-test used 157.
+A separate comparison used `referenceProfile()` with FIFO in Bypass and 6D
+orientation routed to INT1. All 531 fake transfers and their timestamps
+matched before and after the fix. With one injected miss per operation,
+configure used 90 callbacks, reset and boot used 95 each, recovery used 94
+and five-sample self-test used 157, including restoration.
 Physical qualification remains [open](#qualification).
 
 ## December functional audit

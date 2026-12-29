@@ -3,13 +3,16 @@
 ## Maintenance after the December audit
 
 **[05 - Correct zero-budget reference wait reporting](05_reference_wait_reporting.md)**
-was implemented on 2026-12-29 from synchronized `main` at `b2ab4bc`.
+was implemented in [`5b35164`](https://github.com/janhavelka/LSM6DS3TR/commit/5b35164866c9bc4f0730ddfa421927d7b69e7c8c)
+on 2026-12-29 from synchronized `main` at `b2ab4bc`.
 The [before and after traces](../AUDIT_TRIAGE.md#reference-wait-reporting)
 show the corrected wait hint during configure, reset, boot and recovery.
 The self-test callback comment and SA0 voltage wording were also corrected.
 
 Seven new native tests cover the four operations, self-test restoration,
 the third readiness check and cancellation or timeout during the wait.
+The regressions also check that the first pending status read and the
+status read at retry expiry both report `waiting == false`.
 The native suite passed **256/256**. Local checks also passed for timing,
 metadata, chip references, CLI and IDF contracts, the three IDF checker tests,
 18 host HIL runner tests, strict Doxygen and the fresh package (37 files,

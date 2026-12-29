@@ -490,7 +490,9 @@ uint64_t checkReferenceRetries(JobKind kind, uint32_t misses = 1U) {
     bus.nowMs = t + 11U;
     TEST_ASSERT_FALSE(run.poll(0).waiting);
     TEST_ASSERT_TRUE(run.driver.operationActive());
-    TEST_ASSERT_EQUAL_UINT8(1, run.poll(1).transactionsUsed);
+    const PollResult statusRead = run.poll(1);
+    TEST_ASSERT_FALSE(statusRead.waiting);
+    TEST_ASSERT_EQUAL_UINT8(1, statusRead.transactionsUsed);
     run.expectLastRead(0x1E, 1);
   }
   ++bus.nowMs;
@@ -901,6 +903,16 @@ void test_filter_reference_callback_time_and_zero_budget_preserve_both_gates() {
     driver.poll(bus.nowMs, 255);
     TEST_ASSERT_EQUAL_UINT32(before, bus.transferCalls);
     bus.nowMs = armAt + 146U;
+    if (gateBudget == 0U) {
+      // Leave settling, then observe the pending first check before any retry is armed.
+      for (uint8_t i = 0; i < 2U; ++i) {
+        const PollResult pending = driver.poll(bus.nowMs, 0);
+        TEST_ASSERT_TRUE(pending.state == OperationState::ACTIVE);
+        TEST_ASSERT_FALSE(pending.waiting);
+        TEST_ASSERT_EQUAL_UINT8(0, pending.transactionsUsed);
+        TEST_ASSERT_EQUAL_UINT32(before, bus.transferCalls);
+      }
+    }
     for (uint8_t i = 0; i < 8U && filterFindRead(bus, 0x28) == bus.traceCount; ++i)
       driver.poll(bus.nowMs, 255);
     const size_t discard = filterFindRead(bus, 0x28);
