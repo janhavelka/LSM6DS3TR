@@ -1,4 +1,15 @@
-# LSM6DS3TR-C optional feature implementation sequence
+# LSM6DS3TR-C implementation prompts
+
+## Maintenance after the December audit
+
+**[05 - Correct zero-budget reference wait reporting](05_reference_wait_reporting.md)**
+is ready to implement in one pass. It covers the
+[reproduced wait indication](../AUDIT_TRIAGE.md#reference-wait-reporting),
+its native regressions, the self-test callback comment and SA0 wording.
+It has its own verification instructions and requires independent subagent
+review and a lead self-audit. Physical qualification remains separate.
+
+## Optional feature implementation sequence for 01–04
 
 Prepared: 2026-10-25. **Status: prompts 01-04 IMPLEMENTED (software); hardware qualification NOT RUN.** These files are executable
 engineering instructions; creating them does not add features or qualify
@@ -268,7 +279,7 @@ Verified current architecture anchors:
 - `examples/common/ProfileCli.h`, Arduino CLI `main.cpp`, native
   `examples/idf/basic/main/main.cpp`: mirrored diagnostic consumers.
 
-## Implementation rules for every prompt
+## Implementation rules for feature prompts 01–04
 
 Audit each finding again against the actual execution baseline. Explain the
 current failing/rejected behavior and the desired observable behavior before
