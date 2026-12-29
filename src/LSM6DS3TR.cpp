@@ -254,8 +254,6 @@ bool diagnosticWritableMask(uint8_t reg, uint8_t& mask) {
       // (bit 0) are writable; bits 6:1 must stay zero.
       mask = static_cast<uint8_t>(cmd::MASK_DRDY_PULSED | cmd::MASK_INT2_WRIST_TILT);
       return true;
-    case cmd::REG_INT1_CTRL:
-    case cmd::REG_INT2_CTRL:
     case cmd::REG_CTRL1_XL:
     case cmd::REG_CTRL3_C:
     case cmd::REG_CTRL5_C:
@@ -264,8 +262,6 @@ bool diagnosticWritableMask(uint8_t reg, uint8_t& mask) {
     case cmd::REG_INT_DUR2:
     case cmd::REG_WAKE_UP_DUR:
     case cmd::REG_FREE_FALL:
-    case cmd::REG_MD1_CFG:
-    case cmd::REG_MD2_CFG:
       mask = 0xFF;
       return true;
     case cmd::REG_WAKE_UP_THS: mask = 0xBF; return true;
@@ -1032,7 +1028,6 @@ void LSM6DS3TR::unbind() {
   _configGeneration = 0;
   _validAfterUptimeMs = 0;
   _workingResult = {};
-  _terminalResult = {};
   _driverConfig = {};
 }
 
@@ -1193,51 +1188,28 @@ Status LSM6DS3TR::startSample(const SampleRequest& request,
 }
 
 Status LSM6DS3TR::startReset(const OperationTiming& timing, OperationToken& token) {
-  token = {};
-  const Status admission = _checkStart(timing);
-  if (!admission.ok()) return admission;
-  if (!_hasDesiredProfile) {
-    return Status::Error(Err::CONFIGURATION_UNKNOWN, "No desired profile to restore");
-  }
-  const Status status = _start(JobKind::RESET, timing, token);
-  if (status.inProgress()) {
-    _configurationState = ConfigurationState::APPLYING;
-    _prepareManagedImage(_desiredProfile);
-    _substep = 0;
-    _readyPolls = 0;
-  }
-  return status;
+  return _startReplay(JobKind::RESET, timing, token);
 }
 
 Status LSM6DS3TR::startBoot(const OperationTiming& timing, OperationToken& token) {
-  token = {};
-  const Status admission = _checkStart(timing);
-  if (!admission.ok()) return admission;
-  if (!_hasDesiredProfile) {
-    return Status::Error(Err::CONFIGURATION_UNKNOWN, "No desired profile to restore");
-  }
-  const Status status = _start(JobKind::BOOT, timing, token);
-  if (status.inProgress()) {
-    _configurationState = ConfigurationState::APPLYING;
-    _prepareManagedImage(_desiredProfile);
-    _substep = 0;
-    _readyPolls = 0;
-  }
-  return status;
+  return _startReplay(JobKind::BOOT, timing, token);
 }
 
 Status LSM6DS3TR::startRecover(const OperationTiming& timing, OperationToken& token) {
+  return _startReplay(JobKind::RECOVER, timing, token);
+}
+
+Status LSM6DS3TR::_startReplay(JobKind kind, const OperationTiming& timing,
+                               OperationToken& token) {
   token = {};
   const Status admission = _checkStart(timing);
   if (!admission.ok()) return admission;
   if (!_hasDesiredProfile) {
     return Status::Error(Err::CONFIGURATION_UNKNOWN, "No desired profile to restore");
   }
-  const Status status = _start(JobKind::RECOVER, timing, token);
+  const Status status = _start(kind, timing, token);
   if (status.inProgress()) {
     _configurationState = ConfigurationState::APPLYING;
-    _prepareManagedImage(_desiredProfile);
-    _substep = 0;
     _readyPolls = 0;
   }
   return status;
@@ -1398,7 +1370,6 @@ Status LSM6DS3TR::startFifoRead(const FifoReadRequest& request,
     _clearFifoOutput();
     _fifoAxes = {};
     _fifoAxesCount = 0;
-    _fifoReadTarget = 0;
     _fifoPatternWords = word.patternWords;
     _workingResult.fifoRead.continuityLost = _fifoContinuityLost;
     _operationTransactionLimit = maximumFifoReadTransactions(request.maxWords);
@@ -2215,7 +2186,8 @@ Status LSM6DS3TR::_stepSample(uint64_t nowMs) {
       _waiting = true;
       return inProgressStatus();
     }
-    const Status status = _read(cmd::REG_STATUS_REG, &_sampleStatus, 1, nowMs);
+    uint8_t statusReg = 0;
+    const Status status = _read(cmd::REG_STATUS_REG, &statusReg, 1, nowMs);
     if (!status.ok()) return status;
     uint8_t required = 0;
     if ((_sampleRequest.quantityMask & SAMPLE_ACCELERATION) != 0U)
@@ -2224,7 +2196,7 @@ Status LSM6DS3TR::_stepSample(uint64_t nowMs) {
       required = static_cast<uint8_t>(required | cmd::MASK_GDA);
     if ((_sampleRequest.quantityMask & SAMPLE_TEMPERATURE) != 0U)
       required = static_cast<uint8_t>(required | cmd::MASK_TDA);
-    if ((_sampleStatus & required) != required) {
+    if ((statusReg & required) != required) {
       ++_readyPolls;
       if (_readyPolls >= 65U) {
         return Status::Error(Err::DATA_NOT_READY,
@@ -2252,16 +2224,8 @@ Status LSM6DS3TR::_stepSample(uint64_t nowMs) {
   sample.gyro = decodeRawAxes(&data[2]);
   sample.accel = decodeRawAxes(&data[8]);
   sample.validMask = _sampleRequest.quantityMask;
-  sample.freshMask = 0;
-  if (_sampleRequest.checkDataReady) {
-    if ((_sampleStatus & cmd::MASK_XLDA) != 0U)
-      sample.freshMask = SAMPLE_ACCELERATION;
-    if ((_sampleStatus & cmd::MASK_GDA) != 0U)
-      sample.freshMask = static_cast<uint8_t>(sample.freshMask | SAMPLE_ANGULAR_RATE);
-    if ((_sampleStatus & cmd::MASK_TDA) != 0U)
-      sample.freshMask = static_cast<uint8_t>(sample.freshMask | SAMPLE_TEMPERATURE);
-    sample.freshMask = static_cast<uint8_t>(sample.freshMask & sample.validMask);
-  }
+  // The ready check above required every requested bit before allowing this burst.
+  sample.freshMask = _sampleRequest.checkDataReady ? sample.validMask : 0U;
   sample.quality = _sampleRequest.checkDataReady
                        ? SampleQuality::READY_CHECKED
                        : SampleQuality::DIRECT_UNVERIFIED;
@@ -2796,14 +2760,12 @@ Status LSM6DS3TR::_stepSelfTest(uint64_t nowMs) {
         static_cast<int16_t>(_sumX / _selfTestRequest.samples),
         static_cast<int16_t>(_sumY / _selfTestRequest.samples),
         static_cast<int16_t>(_sumZ / _selfTestRequest.samples)};
-    if (_substep == 5U || _substep == 15U) _phaseBaseline = average;
-    else _phaseStimulus = average;
 
     if (_substep == 5U) {
-      _workingResult.selfTest.accelBaselineG = rawAxesToFloat(_phaseBaseline, 0.000122f);
+      _workingResult.selfTest.accelBaselineG = rawAxesToFloat(average, 0.000122f);
       _substep = 6;
     } else if (_substep == 9U) {
-      _workingResult.selfTest.accelStimulusG = rawAxesToFloat(_phaseStimulus, 0.000122f);
+      _workingResult.selfTest.accelStimulusG = rawAxesToFloat(average, 0.000122f);
       _workingResult.selfTest.accelDeltaG = absoluteAxes(
           subtractAxes(_workingResult.selfTest.accelStimulusG,
                        _workingResult.selfTest.accelBaselineG));
@@ -2816,10 +2778,10 @@ Status LSM6DS3TR::_stepSelfTest(uint64_t nowMs) {
       }
       _substep = 10;
     } else if (_substep == 15U) {
-      _workingResult.selfTest.gyroBaselineDps = rawAxesToFloat(_phaseBaseline, 0.070f);
+      _workingResult.selfTest.gyroBaselineDps = rawAxesToFloat(average, 0.070f);
       _substep = 16;
     } else {
-      _workingResult.selfTest.gyroStimulusDps = rawAxesToFloat(_phaseStimulus, 0.070f);
+      _workingResult.selfTest.gyroStimulusDps = rawAxesToFloat(average, 0.070f);
       _workingResult.selfTest.gyroDeltaDps = absoluteAxes(
           subtractAxes(_workingResult.selfTest.gyroStimulusDps,
                        _workingResult.selfTest.gyroBaselineDps));
@@ -3132,7 +3094,7 @@ Status LSM6DS3TR::_stepFifoRead(uint64_t nowMs) {
     if (word.axis == 0U) {
       if (slots == 0U && !discard) { words = i; break; }
       axesCount = 1;
-    } else if (word.axis == axesCount && axesCount != 0U) {
+    } else if (word.axis == axesCount) {
       ++axesCount;
       if (axesCount == 3U) {
         if (discard) discardMask = static_cast<uint8_t>(discardMask & ~word.quantityMask);
@@ -3210,15 +3172,6 @@ Status LSM6DS3TR::_stepFifoRead(uint64_t nowMs) {
 }
 
 Status LSM6DS3TR::_stepFifoPurge(uint64_t nowMs) {
-  auto decodeStatus = [](const uint8_t* data, uint16_t& unread,
-                         uint16_t& pattern, bool& overrun, bool& empty) {
-    const FifoStatusSnapshot snapshot = decodeFifoStatus(data, 0);
-    unread = snapshot.unreadWords;
-    pattern = snapshot.pattern;
-    overrun = snapshot.overrun;
-    empty = snapshot.empty;
-  };
-
   if (_step == 6U) {
     const uint32_t before = _operationTransactions;
     const Status status = _writeByte(cmd::REG_FIFO_CTRL5, 0, nowMs);
@@ -3291,24 +3244,19 @@ Status LSM6DS3TR::_stepFifoPurge(uint64_t nowMs) {
     uint8_t data[4] = {};
     const Status status = _read(cmd::REG_FIFO_STATUS1, data, sizeof(data), nowMs);
     if (!status.ok()) return status;
-    uint16_t unread = 0;
-    uint16_t pattern = 0;
-    bool overrun = false;
-    bool empty = false;
-    decodeStatus(data, unread, pattern, overrun, empty);
-    const bool statusConsistent = empty == (unread == 0U);
-    if (overrun || !statusConsistent) _fifoContinuityLost = true;
-    _workingResult.fifoPurge.initialUnreadWords = unread;
-    _workingResult.fifoPurge.initialPattern = pattern;
-    _workingResult.fifoPurge.overrunObserved = overrun;
+    const FifoStatusSnapshot initial = decodeFifoStatus(data, nowMs);
+    const bool statusConsistent = consistentFifoStatus(initial);
+    if (initial.overrun || !statusConsistent) _fifoContinuityLost = true;
+    _workingResult.fifoPurge.initialUnreadWords = initial.unreadWords;
+    _workingResult.fifoPurge.initialPattern = initial.pattern;
+    _workingResult.fifoPurge.overrunObserved = initial.overrun;
     _workingResult.fifoPurge.truncated =
-        unread > _fifoPurgeRequest.maxWords || !statusConsistent;
+        initial.unreadWords > _fifoPurgeRequest.maxWords || !statusConsistent;
     if (!statusConsistent) {
       return Status::Error(Err::OPERATION_INDETERMINATE,
                            "FIFO count and EMPTY status disagreed");
     }
-    _step = 4;
-    if (unread == 0U) _step = 5;
+    _step = initial.empty ? 5U : 4U;
     return inProgressStatus();
   }
   if (_step == 4U &&
@@ -3338,19 +3286,12 @@ Status LSM6DS3TR::_stepFifoPurge(uint64_t nowMs) {
   uint8_t data[4] = {};
   const Status status = _read(cmd::REG_FIFO_STATUS1, data, sizeof(data), nowMs);
   if (!status.ok()) return status;
-  uint16_t pattern = 0;
-  bool overrun = false;
-  bool empty = false;
-  decodeStatus(data, _workingResult.fifoPurge.finalUnreadWords, pattern, overrun,
-               empty);
-  const bool statusConsistent =
-      empty == (_workingResult.fifoPurge.finalUnreadWords == 0U);
-  if (overrun || !statusConsistent) _fifoContinuityLost = true;
-  _workingResult.fifoPurge.overrunObserved =
-      _workingResult.fifoPurge.overrunObserved || overrun;
-  _workingResult.fifoPurge.truncated =
-      _workingResult.fifoPurge.truncated ||
-      _workingResult.fifoPurge.finalUnreadWords != 0U || !statusConsistent;
+  const FifoStatusSnapshot finalStatus = decodeFifoStatus(data, nowMs);
+  const bool statusConsistent = consistentFifoStatus(finalStatus);
+  if (finalStatus.overrun || !statusConsistent) _fifoContinuityLost = true;
+  _workingResult.fifoPurge.finalUnreadWords = finalStatus.unreadWords;
+  _workingResult.fifoPurge.overrunObserved |= finalStatus.overrun;
+  _workingResult.fifoPurge.truncated |= finalStatus.unreadWords != 0U || !statusConsistent;
   if (_fifoPurgeRequest.stopCollection && statusConsistent) {
     _step = 6;
     return inProgressStatus();
@@ -3422,7 +3363,7 @@ Status LSM6DS3TR::_finish(const Status& status, OperationState state) {
   _workingResult.configuration.state = configurationState(_pollNowMs);
   _workingResult.configuration.generation = _configGeneration;
   _workingResult.configuration.validAfterUptimeMs = _validAfterUptimeMs;
-  const ConfigurationState terminalConfig = configurationState(_pollNowMs);
+  const ConfigurationState terminalConfig = _workingResult.configuration.state;
   _workingResult.configuration.qualifiedMask =
       _hasVerifiedProfile && (terminalConfig == ConfigurationState::KNOWN ||
                               terminalConfig == ConfigurationState::FILTER_UNQUALIFIED)
@@ -3430,7 +3371,6 @@ Status LSM6DS3TR::_finish(const Status& status, OperationState state) {
   _workingResult.counters.epoch = _counterEpoch;
   _workingResult.counters.continuityLost = _counterContinuityLost;
   _workingResult.registerBankMayBeUnknown = _bankMayBeUnknown;
-  _terminalResult = _workingResult;
   _resultPending = true;
   _clearActive();
   return status;
@@ -3471,7 +3411,7 @@ void LSM6DS3TR::_clearActive() {
   _configurationMayBeUnknown = false;
 }
 
-PollResult LSM6DS3TR::_pollOne(uint64_t nowMs) {
+void LSM6DS3TR::_pollOne(uint64_t nowMs) {
   Status status = Status::Error(Err::INVALID_PARAM, "Unknown operation");
   switch (_job) {
     case JobKind::PROBE: status = _stepProbe(nowMs); break;
@@ -3491,28 +3431,20 @@ PollResult LSM6DS3TR::_pollOne(uint64_t nowMs) {
     case JobKind::NONE: break;
   }
   if (_active && !status.ok() && !status.inProgress()) _fail(status);
+}
+
+PollResult LSM6DS3TR::_pollResult(uint8_t used) const {
   PollResult result{};
-  if (_resultPending && !_active) {
-    result.token = _terminalResult.token;
-    result.kind = _terminalResult.kind;
-    result.state = _terminalResult.state;
-    result.status = _terminalResult.status;
-    result.transactions = static_cast<uint16_t>(_terminalResult.transactions);
-    result.transactionLimit =
-        static_cast<uint16_t>(_terminalResult.transactionLimit);
-  } else {
-    result.token = _token;
-    result.kind = _job;
-    result.state = _active ? OperationState::ACTIVE : OperationState::IDLE;
-    result.status = _active ? inProgressStatus() : Status::Ok();
-    if (_active && _job == JobKind::SELF_TEST && _substep == 100U &&
-        !_primaryStatus.ok()) {
-      result.status = _primaryStatus;
-    }
-    result.transactions = static_cast<uint16_t>(_operationTransactions);
-    result.transactionLimit = static_cast<uint16_t>(_operationTransactionLimit);
-  }
-  result.waiting = _waiting;
+  result.token = _workingResult.token;
+  result.kind = _workingResult.kind;
+  result.state = _workingResult.state;
+  result.status = _workingResult.status;
+  if (_job == JobKind::SELF_TEST && _substep == 100U && !_primaryStatus.ok())
+    result.status = _primaryStatus;
+  result.transactions = static_cast<uint16_t>(_operationTransactions);
+  result.transactionLimit = static_cast<uint16_t>(_operationTransactionLimit);
+  result.transactionsUsed = used;
+  result.waiting = _active && _waiting;
   return result;
 }
 
@@ -3523,20 +3455,7 @@ PollResult LSM6DS3TR::poll(uint64_t nowMs, uint8_t maxTransactions) {
     result.status = Status::Error(Err::NOT_BOUND, "Driver is not bound");
     return result;
   }
-  if (!_active) {
-    if (_resultPending) {
-      PollResult result{};
-      result.token = _terminalResult.token;
-      result.kind = _terminalResult.kind;
-      result.state = _terminalResult.state;
-      result.status = _terminalResult.status;
-      result.transactions = static_cast<uint16_t>(_terminalResult.transactions);
-      result.transactionLimit =
-          static_cast<uint16_t>(_terminalResult.transactionLimit);
-      return result;
-    }
-    return PollResult{};
-  }
+  if (!_active) return _resultPending ? _pollResult(0) : PollResult{};
   if (nowMs >= _deadlineMs) {
     const bool selfTestUntouched =
         _job == JobKind::SELF_TEST && !_hardwareStateMayHaveChanged;
@@ -3572,15 +3491,7 @@ PollResult LSM6DS3TR::poll(uint64_t nowMs, uint8_t maxTransactions) {
     }
     _finish(Status::Error(Err::DEADLINE_EXPIRED, "Operation deadline expired"),
             OperationState::TIMED_OUT);
-    PollResult result{};
-    result.token = _terminalResult.token;
-    result.kind = _terminalResult.kind;
-    result.state = _terminalResult.state;
-    result.status = _terminalResult.status;
-    result.transactions = static_cast<uint16_t>(_terminalResult.transactions);
-    result.transactionLimit =
-        static_cast<uint16_t>(_terminalResult.transactionLimit);
-    return result;
+    return _pollResult(0);
   }
   if (maxTransactions == 0U) {
     _transactionUsed = false;
@@ -3624,9 +3535,8 @@ PollResult LSM6DS3TR::poll(uint64_t nowMs, uint8_t maxTransactions) {
       safeComputeStep = true;
     }
     if (safeComputeStep) {
-      PollResult result = _pollOne(nowMs);
-      result.transactionsUsed = 0;
-      return result;
+      _pollOne(nowMs);
+      return _pollResult(0);
     }
     // Observe the retry timer only. Dispatching READY when due would read STATUS_REG.
     const bool referenceReady = (_job == JobKind::CONFIGURE || profileReplay) &&
@@ -3635,57 +3545,23 @@ PollResult LSM6DS3TR::poll(uint64_t nowMs, uint8_t maxTransactions) {
         _job == JobKind::SAMPLE || _job == JobKind::SELF_TEST || _job == JobKind::CALIBRATION) {
       _waiting = nowMs < _waitUntilMs;
     }
-    PollResult result{};
-    result.token = _token;
-    result.kind = _job;
-    result.state = OperationState::ACTIVE;
-    result.status = (_job == JobKind::SELF_TEST && _substep == 100U &&
-                     !_primaryStatus.ok())
-                        ? _primaryStatus
-                        : inProgressStatus();
-    result.transactions = static_cast<uint16_t>(_operationTransactions);
-    result.transactionLimit = static_cast<uint16_t>(_operationTransactionLimit);
-    result.waiting = _waiting;
-    return result;
+    return _pollResult(0);
   }
 
   uint8_t used = 0;
-  PollResult result{};
   for (uint8_t iteration = 0; iteration < 64U && _active; ++iteration) {
     if (used >= maxTransactions) break;
     _transactionUsed = false;
     _waiting = false;
     _pollBoundary = false;
-    result = _pollOne(nowMs);
+    _pollOne(nowMs);
     if (_transactionUsed) {
       ++used;
       if (used >= maxTransactions) break;
     }
     if (!_active || _waiting || _pollBoundary) break;
   }
-  if (_active) {
-    result.token = _token;
-    result.kind = _job;
-    result.state = OperationState::ACTIVE;
-    result.status = (_job == JobKind::SELF_TEST && _substep == 100U &&
-                     !_primaryStatus.ok())
-                        ? _primaryStatus
-                        : inProgressStatus();
-    result.transactions = static_cast<uint16_t>(_operationTransactions);
-    result.transactionLimit = static_cast<uint16_t>(_operationTransactionLimit);
-    result.waiting = _waiting;
-  } else if (_resultPending) {
-    result.token = _terminalResult.token;
-    result.kind = _terminalResult.kind;
-    result.state = _terminalResult.state;
-    result.status = _terminalResult.status;
-    result.transactions = static_cast<uint16_t>(_terminalResult.transactions);
-    result.transactionLimit =
-        static_cast<uint16_t>(_terminalResult.transactionLimit);
-    result.waiting = false;
-  }
-  result.transactionsUsed = used;
-  return result;
+  return _pollResult(used);
 }
 
 Status LSM6DS3TR::cancelActiveJob(uint64_t nowMs) {
@@ -3732,12 +3608,12 @@ Status LSM6DS3TR::takeResult(OperationToken token, OperationResult& out) {
   if (!_resultPending) {
     return Status::Error(Err::RESULT_NOT_AVAILABLE, "No terminal result is pending");
   }
-  if (!token.valid() || token != _terminalResult.token) {
+  if (!token.valid() || token != _workingResult.token) {
     return Status::Error(Err::STALE_RESULT, "Operation token does not match");
   }
-  out = _terminalResult;
-  if (_terminalResult.kind == JobKind::FIFO_READ) _fifoReadRequest = {};
-  _terminalResult = {};
+  out = _workingResult;
+  if (_workingResult.kind == JobKind::FIFO_READ) _fifoReadRequest = {};
+  _workingResult = {};
   _resultPending = false;
   return Status::Ok();
 }
@@ -3765,9 +3641,8 @@ Status LSM6DS3TR::getVerifiedProfile(DeviceProfile& out, uint64_t nowMs) const {
   const ConfigurationState state = configurationState(nowMs);
   if (!_hasVerifiedProfile || (state != ConfigurationState::KNOWN &&
                                state != ConfigurationState::FILTER_UNQUALIFIED)) {
-    return Status::Error(configurationState(nowMs) == ConfigurationState::SETTLING
-                             ? Err::SETTLING
-                             : Err::CONFIGURATION_UNKNOWN,
+    return Status::Error(state == ConfigurationState::SETTLING ? Err::SETTLING
+                                                              : Err::CONFIGURATION_UNKNOWN,
                          "Verified profile is unavailable");
   }
   out = _verifiedProfile;

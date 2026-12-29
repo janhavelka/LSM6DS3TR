@@ -74,10 +74,6 @@ static_assert(sizeof(RawSampleResult) <= 64u,
               "RawSampleResult grew beyond the owner payload contract");
 static_assert(sizeof(PollResult) <= 32u,
               "PollResult grew beyond the owner polling contract");
-// Native x64: profile64, filters16, raw64, FIFO72, events120,
-// OperationResult552 and driver1704 bytes. Immutable filter interpretation and
-// per-quantity qualification extend existing payloads; reference discard uses
-// existing stage/wait counters and adds no queue or allocation.
 static_assert(sizeof(FifoMotionRecord) <= 72u,
               "A caller-owned FIFO record must remain at most 72 bytes");
 static_assert(sizeof(FifoReadRequest) <= 16u,
@@ -94,7 +90,8 @@ static_assert(std::is_trivially_copyable<EventReadResult>::value,
               "Event evidence must remain a fixed-memory value type");
 static_assert(sizeof(OperationResult) <= 552u,
               "OperationResult grew beyond its fixed-memory maintenance bound");
-static_assert(sizeof(LSM6DS3TR::LSM6DS3TR) <= 1728u,
+// Active and pending operations share one result slot.
+static_assert(sizeof(LSM6DS3TR::LSM6DS3TR) <= 1200u,
               "Driver state grew beyond its fixed-memory bound");
 static_assert(MAX_TRANSPORT_WRITE_BYTES == 33u,
               "External owners depend on the bounded write callback size");

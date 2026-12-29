@@ -1,12 +1,10 @@
 # FIFO, Interrupts, Timestamp, And Embedded Engines
 
-> Source confidence: vendor fact from the datasheet and AN5130. Library status:
-> typed internal-motion FIFO acquisition and bounded destructive purge are
-> supported in software; physical qualification is NOT RUN for the new path.
-> Temperature and timestamp/step fourth datasets are supported in software.
-> External datasets remain unsupported. Typed interrupt routes and 6D/4D source
-> observation are supported in software; their physical electrical, pulse and
-> orientation qualification is NOT RUN.
+> The datasheet and AN5130 define the silicon behavior. The library supports
+> internal motion, temperature and timestamp/step FIFO records, bounded
+> destructive purge, typed interrupt routes and 6D/4D source observation.
+> External datasets remain unsupported. Physical qualification of FIFO
+> acquisition, counters, interrupt signals and orientation is NOT RUN.
 
 ## FIFO Data Model
 
@@ -63,14 +61,12 @@ AN5130 pp. 80-86.
 
 ## Supported Motion FIFO Contract
 
-The motion implementation was audited against datasheet DocID030071 Rev 3,
-printed pp. 34-38, 54-58 and 79-81, and AN5130 Rev 1 sections 8.1-8.6,
-printed pp. 74-92. The source extracts and PDFs remain unchanged. Execution
-started from fetched `main` commit
-`362b140990bc4ba2bc7f32cef50f8d9f30b4d3cc` on 2026-10-26.
+The motion FIFO contract follows datasheet DocID030071 Rev 3 (pp. 34-38,
+54-58 and 79-81) and AN5130 Rev 1 sections 8.1-8.6 (pp. 74-92).
 
-`FifoProfile` admits only Bypass, FIFO stop-on-full, and Continuous with
-complete 16-bit internal gyro/accel datasets and an optional fourth dataset.
+`FifoProfile` admits only Bypass, FIFO stop-on-full and Continuous modes.
+An enabled profile requires at least one dataset. Gyro, accel and the fourth
+dataset can each be collected alone or together.
 All eight decimator encodings above are represented. Reserved and triggered
 modes, high-byte packing, stop-on-threshold and external datasets remain
 unavailable through the production profile. Typed interrupt routes have their
@@ -81,12 +77,12 @@ require their active sensor; a fourth-only schema still requires its documented
 source dependency. Step-event collection does not claim a regular FIFO ODR.
 Gyroscope sleep is rejected for every enabled FIFO profile, even with gyro
 batching off, because its contribution to the shared trigger is unproven.
-Accelerometer 1.6 Hz is also not admitted for FIFO. The
-selected effective trigger cadence divided by each dataset's decimation must
-not exceed that sensor's cadence. This conservative library constraint avoids
-promising distinct vectors where the FIFO would repeatedly collect stale
-sensor output. ODR register cadence classes are compared as the nominal 2x
-series, not by dividing rounded labels such as 833/416. The datasheet/AN5130
+Accelerometer 1.6 Hz is also excluded from FIFO profiles. With internal
+triggering, the effective trigger rate divided by each motion dataset's
+decimation must stay at or below that sensor's cadence. This check applies
+to gyro and accel vectors. Buffered temperature values may repeat.
+The driver compares ODR register classes as a nominal 2x series. This avoids
+rounding errors from dividing labels such as 833/416. The datasheet/AN5130
 mixed-rate conflict is resolved explicitly in the [ambiguity ledger](12_source_ambiguities.md#fifo-odr-limit-versus-mixed-sensor-rates).
 This does not establish sample timestamps or zero phase skew.
 Disabled FIFO profiles use the canonical all-disabled register image. An
@@ -161,9 +157,11 @@ that floor fails `OPERATION_INDETERMINATE`, clears the batch, and marks
 engineering inference deliberately rejects nearly full Continuous batches that
 might otherwise be coherent; it prevents a whole-pattern overwrite from hiding
 behind matching pattern arithmetic. See the [overrun persistence resolution](12_source_ambiguities.md#fifo-overrun-persistence-during-consumption).
-FIFO stop-on-full can return coherent buffered vectors, but FULL_SMART observed
-in either mode conservatively marks global continuity lost. Batch coherence and
-stream continuity remain distinct evidence.
+In FIFO stop-on-full mode, FULL_SMART observed during acquisition or event
+inspection marks stream continuity lost because collection may have stopped.
+The driver can still return coherent buffered vectors. In Continuous mode,
+FULL_SMART alone does not establish a loss. The driver checks OVER_RUN and
+post-read occupancy as described above.
 
 `startFifoPurge()` remains destructive maintenance, not another acquisition
 owner. Host fake tests establish software contracts only; physical FIFO
@@ -189,11 +187,10 @@ AN5130 sections 5 and 6, pp. 32-57.
 
 ### Supported fourth-dataset contract
 
-The source audit for prompt 02 uses AN5130 Rev 1 sections 6.1/6.5, 8.3/8.5
-and 8.8/8.9, printed pp. 50-57, 87-90 and 94-95, plus datasheet Rev 3
-FIFO_CTRL2/4, CTRL10_C, WAKE_UP_DUR and bank-A parameter definitions. The
-actual PDF Tables 73 and 74 were visually inspected; their byte positions are
-not reconstructed from damaged text extraction.
+The fourth dataset follows AN5130 Rev 1 sections 6.1/6.5, 8.3/8.5 and 8.8/8.9,
+pp. 50-57, 87-90 and 94-95, plus the datasheet Rev 3 definitions for
+FIFO_CTRL2/4, CTRL10_C, WAKE_UP_DUR and bank-A parameters. The byte positions
+below follow the original PDF tables because text extraction loses their layout.
 
 | Fourth source | Byte 1 | Byte 2 | Byte 3 | Byte 4 | Byte 5 | Byte 6 |
 |---|---|---|---|---|---|---|

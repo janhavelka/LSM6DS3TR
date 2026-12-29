@@ -18,12 +18,11 @@
 - Revision history includes updates to the I2C interface section, FIFO section,
   FIFO reading procedure, `SW_RESET`, `CTRL1_XL`, and `CTRL8_XL`. Source:
   datasheet, p. 114.
-- ST's product page still marks LSM6DS3TR-C active/in volume production. The
-  latest official standard-driver release checked was v2.2.2 (2026-03-18), and
-  master commit `83f1e3f783a9d4693705f3559afd147fca774062` (2026-04-09) contains
-  software representation/compiler fixes, not a new silicon specification.
-  Source: [ST product page](https://www.st.com/en/mems-and-sensors/lsm6ds3tr-c.html),
-  [ST standard driver](https://github.com/STMicroelectronics/lsm6ds3tr-c-pid).
+- The 2026-07-31 review found the device listed as active and in volume
+  production on the [ST product page](https://www.st.com/en/mems-and-sensors/lsm6ds3tr-c.html).
+  It checked ST's standard driver v2.2.2 (2026-03-18) and
+  [commit `83f1e3f`](https://github.com/STMicroelectronics/lsm6ds3tr-c-pid/commit/83f1e3f783a9d4693705f3559afd147fca774062)
+  (2026-04-09). The latter addresses software representation and compiler issues.
 - Manufacturing-change notices reviewed during the 2026-07-31 audit describe
   assembly/marking/manufacturing changes with no claimed functional or
   electrical programming change. They do not supersede the datasheet.
@@ -62,12 +61,13 @@ raw datasheet extract or PDF before changing embedded-function bank bit fields.
 
 | Bank | Register anchors | Role | Source |
 |---|---|---|---|
-| Bank A | `SLV0_ADD`, `SLV0_SUBADD`, `SLAVE0_CONFIG` | Sensor-hub slave 0 address, subaddress, and transfer configuration. | Datasheet, pp. 99-101 |
-| Bank A | `CONFIG_PEDO_THS_MIN`, `SM_THS`, `PEDO_DEB_REG`, `STEP_COUNT_DELTA` | Pedometer and significant-motion thresholds/debounce. | Datasheet, pp. 104-106 |
-| Bank A | `MAG_SI_XX` through `MAG_SI_ZZ`, `MAG_OFFX_L` through `MAG_OFFZ_H` | Magnetometer soft-iron and hard-iron correction registers. | Datasheet, pp. 101-104 |
+| Bank A | `SLV0_ADD`, `SLV0_SUBADD`, `SLAVE0_CONFIG` | Sensor-hub slave 0 address, subaddress, and transfer configuration. | Datasheet, pp. 99-100 |
+| Bank A | `CONFIG_PEDO_THS_MIN`, `SM_THS`, `PEDO_DEB_REG`, `STEP_COUNT_DELTA` | Pedometer and significant-motion thresholds/debounce. | Datasheet, pp. 103-104 |
+| Bank A | `MAG_SI_XX` through `MAG_SI_ZZ`, `MAG_OFFX_L` through `MAG_OFFZ_H` | Magnetometer soft-iron and hard-iron correction registers. | Datasheet, pp. 105-108 |
 | Bank B | `A_WRIST_TILT_LAT`, `A_WRIST_TILT_THS`, `A_WRIST_TILT_MASK` | Absolute wrist-tilt latency, threshold, and axis mask. | Datasheet, p. 109 |
 
-## PDF-Only Details
+## Package And Board Layout
 
-Full package drawing dimensions and land-pattern coordinates are figure data
-in the datasheet. Use the original PDF pages 105-111 before board-layout work.
+Use datasheet Figure 17 on p. 111 for the LGA-14 package outline and tolerances.
+Section 13 on p. 110 directs board designers to ST's separate land-pattern
+and soldering recommendations.

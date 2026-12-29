@@ -7,228 +7,101 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+The development manifests use **2.3.0**. The latest tagged release is
+[2.1.0]. Rebuild the library and application together after updating, as
+the driver object layout has changed.
+
 ### Added
 
-- Complete typed accelerometer LPF1/LPF2/HPCF/input, slope/high-pass/reference
-  and analog-bandwidth choices, gyro LPF1 FTYPE, and orientation LPF2 selection.
-- Gyro HPF readback and explicit direct opt-in with FILTER_UNQUALIFIED state,
-  FILTER_UNVERIFIED quality and independent per-quantity qualification. Qualified
-  gyro HPF sampling remains unsupported because vendor settling tables exclude it.
-- Immutable filter/rate/mode provenance in samples, FIFO/event and calibration
-  results, and staged first reference-output discard before FIFO/route activation.
-  Both CLIs expose the same typed edits, quality and low-ODR-aware deadlines.
-
-
-- Typed shared INT1/INT2 electrical controls, supported per-pin DRDY/FIFO/step/
-  timestamp routes and 6D/4D orientation profiles with exact thresholds.
-- Bounded `startEventRead` with independent raw source observations, generation,
-  host read times and explicit partial-read/acknowledgement evidence. Both CLIs
-  expose atomic route/orientation edits and effectful event reads; external ISR
-  notification examples keep all driver calls in the owner task.
-- Typed mutually exclusive temperature and timestamp/step FIFO fourth datasets,
-  shared internal/step-event collection triggers and 6.4 ms/25 us timer policy.
-  Complete records retain raw counters, generation, counter epoch and truthful
-  buffered-temperature quality without inferred clocks, totals or freshness.
-- Fixed pedometer bank-A policy with powered-down staged writes/readback and
-  proved main-bank restoration, plus explicit bounded `startCounterReset` and
-  matching Arduino/native-IDF `counterreset` commands. Reset/bank/continuity
-  effects remain visible after faults and cancellation. New physical cases are
-  documented as **NOT RUN**.
-- Typed internal gyro/accelerometer FIFO profiles with Bypass, FIFO stop-on-full
-  and Continuous modes, ODR/decimation/watermark validation, a bounded untagged
-  pattern helper and caller-buffer `startFifoRead` acquisition. Complete vectors
-  carry token, configuration generation, immutable full scales and capture time;
-  status/pattern, consumption, truncation and continuity evidence remain explicit.
-- Matching Arduino/native ESP-IDF FIFO/profile commands, bounded behavioral FIFO
-  fault regressions, precise support checks and repeatable physical qualification
-  cases. New FIFO hardware qualification is **NOT RUN**; external sources,
-  unrelated event engines and other omitted features stay unsupported.
-
-- Added native behavioral coverage for parameterized transaction ceilings,
-  their read/write enforcement, settling-state admission, FIFO high bits,
-  gyro readiness, low-power temperature cadence, and diagnostic guards. The
-  fake FIFO encoder now uses independent wire masks; the shipped decode was
-  already correct.
+- Typed internal FIFO acquisition with `FifoProfile`, `fifoPatternWord()` and
+  `startFifoRead()`. Bypass, stop-on-full and Continuous modes support
+  independent motion decimation, watermarks and bounded caller-owned storage.
+  Records retain their token, generation, scales, filter settings and host time.
+- Optional temperature or timestamp/step FIFO records, internal or step-event
+  triggers, a verified bank-A pedometer policy and explicit `startCounterReset()`.
+  Counter results retain the raw widths, resolution, epoch and continuity evidence.
+- Shared INT1/INT2 electrical controls, per-pin routes, 6D/4D orientation and
+  `startEventRead()`. Independent observations include raw values, timestamps,
+  partial-read evidence and possible or confirmed acknowledgements.
+- Accelerometer LPF1, LPF2, slope, high-pass, reference, analog bandwidth and
+  orientation filter choices, plus all four gyro LPF1 bandwidth codes.
+- Explicit direct gyro HPF reads with `FILTER_UNQUALIFIED` configuration,
+  `FILTER_UNVERIFIED` quality and no freshness claim. Gyro HPF remains
+  unsupported for ready-checked sampling, gyro FIFO and bias calibration.
+- Matching Arduino and native ESP-IDF CLI commands for these features, an
+  owner-task interrupt notification example and hardware qualification
+  procedures. FIFO, counter, interrupt and filter campaigns remain **NOT RUN**.
+- Native regressions for operation timing, callback limits, FIFO decoding,
+  interrupt effects, filter qualification, calibration and diagnostics.
+  CI exercises the native ESP-IDF error-mapping checker with mutation tests.
 
 ### Changed
 
-- Unified author, copyright and contact metadata: THYMOS Solution s.r.o.,
-  Jan Havelka, info@thymos.cz.
-- Validate canonical inactive filter fields and incompatible paths before I/O;
-  slope/HP/reference calibration is rejected for its selected channel. Self-test
-  preserves the actual verified filter profile and separate restoration failure.
-- Extend source-backed timing across HPCF/FTYPE codes while preserving default
-  encodings and trusted-reconcile gates. Configure/reset/recover ceilings are
-  111/132/131; self-test reserves `16 * (samples + 1) + 130` callbacks.
-  Filter transient and 6D physical qualification remain **NOT RUN**.
-
-
-- Mask and verify routes before dependency changes, then activate and verify
-  selected routes after full profile readback and settling. Maintenance restores
-  the verified route profile and reports possible event-history loss. Power-down
-  verifies routes and sensors off; raw nonzero route-mask writes are rejected.
-- Keep DRDY pulse mode separate from global embedded-event latching. Timestamp
-  end-counter has no readable source flag; explicit reset acknowledgement breaks
-  its counter epoch. Physical electrical/pulse/loss/orientation tests are NOT RUN.
-- Extended the single untagged pattern/decoder to three datasets (at most 96
-  trigger ticks and 393 words) and reserved the complete enabled trigger group
-  in the Continuous occupancy proof. Counter source/resolution/lifecycle changes
-  invalidate continuity; ordinary reads/reconcile and same-resolution configure
-  do not reset counters. Step-event batching makes no regular motion ODR claim.
-- Read actual timestamp resolution before every configure/replay, including
-  counter disable, and stage the required reset when the resolution changes.
-  Preserve fixed bank-policy proof only for trusted read-only reconcile;
-  destructive raw-read attempts and bind/unbind break counter continuity, and
-  unknown-bank diagnostics remain fenced until main-bank selection is proved.
-- Configuration establishes and verifies sensor/FIFO interpretation in Bypass,
-  waits for settling, then activates collection. Interpretation-changing lifecycle
-  operations reject a live FIFO before writes and require explicit bounded
-  purge/stop maintenance first. Stop reports possible arrivals/residual loss and
-  invalidates verified state; read-only reconciliation cannot reinterpret unknown
-  queued words. The first complete vector from each enabled sensor is discarded
-  after activation. Default polling snapshots remain the default configuration.
-- Kept Continuous FIFO burst validity independent of undocumented OVER_RUN
-  stickiness: a conservative post-read occupancy bound rejects possible hidden
-  overwrite even when the bit clears and the pattern wraps to the expected
-  index. Stop-on-full can retain coherent buffered records while FULL_SMART
-  evidence marks global continuity lost.
-- Extended callback and fixed-memory bounds for FIFO evidence while retaining
-  32-byte maximum receive transfers, zero-I2C admission, owner budgets, immutable
-  deadlines and exactly-once terminal results. Additive features select minor
-  version 2.2.0 in package metadata and regenerate version artifacts; these
-  changes remain unreleased, with no release tag or publication.
-
-- Documented that `getDesiredProfile()`/`getVerifiedProfile()` can return
-  `NOT_BOUND`, and restated `ConfigurationState::APPLYING` as "writing or
-  verifying" to match the read-only reconcile that publishes it.
-
-**Documentation**
-
-- Scoped retained HIL evidence to its actual tested revision, not current
-  `main`, and added the IDF checker mutation tests to both guard command lists.
-- Rechecked all 11 original audit findings on 2026-09-08 and documented the
-  remaining configuration-settling defect found while reviewing finding 2.4,
-  its minimal fix, regression evidence, and fresh validation results in
-  `docs/CODE_AUDIT.md`.
-- Re-verified all 11 original code-audit findings against synchronized `main`
-  on 2026-09-05. Refreshed `docs/CODE_AUDIT.md` with current code evidence,
-  simpler-solution decisions, independent edge-case checks, and explicit
-  validation limits; all findings were already resolved in the reviewed source.
-- Completed the repository-only source-backed audit worklist as the
-  `docs/CODE_AUDIT.md` finding-by-finding resolution report, including
-  corrections to three proposed remedies and exact closure evidence.
-- Recorded in the ambiguity ledger that `CTRL3_C.BOOT` self-clearing is a
-  hardware observation, not a documented ST guarantee. ST attaches the
-  automatic-clear statement to `SW_RESET` only.
-- Replaced the accumulating per-release HIL evidence log with the single
-  campaign that validates the current source, and generalized the
-  third-party-specific integration section into a portable host-firmware
-  integration boundary.
-
-### Removed
-
-- Removed the vestigial `mayChangeConfiguration` parameter from `_writeByte()`;
-  all call sites passed `true`, so the flag suggested configuration-neutral
-  writes that do not exist.
-- Removed a dead store in `_pollOne()`: `poll()` is the sole authority for
-  `PollResult::transactionsUsed` because only it knows the caller's budget.
-- Removed unused boolean return values from the owner-soak start helpers; start
-  rejection is already handled internally as a terminal harness failure.
+- Configuration verifies the managed image with routes masked and FIFO in
+  Bypass. It waits for settling, activates collection, then verifies routes.
+  The FIFO reader discards the first complete vector of each enabled sensor.
+  Interpretation changes require explicit maintenance when collection is live.
+  `startFifoPurge()` can stop collection and reports possible residual loss.
+- Continuous FIFO reads reject possible hidden overwrite using post-read
+  occupancy, even if OVER_RUN clears. Stop-on-full can return coherent
+  records while reporting lost stream continuity.
+- Profile validation rejects incompatible or unused filter settings. Calibration
+  rejects paths that remove DC for the selected sensor. Self-test restores
+  the verified profile and reports primary and restoration status separately.
+- Counter setup checks actual timestamp resolution, including on disable,
+  and resets the timer on a resolution change. Trusted reconciliation preserves
+  bank-policy evidence. Raw FIFO reads and rebinding break continuity.
+- Configure reserves up to 111 callbacks, reset and boot 132, recovery 131,
+  and self-test `16 * (samples + 1) + 130`. The transport limits remain 33
+  write bytes and 32 read bytes. Both CLIs include settling, readiness waits
+  and bounded callbacks in their deadline calculations.
+- Active work and the pending terminal result share one fixed buffer.
+  The driver now occupies 1,136 bytes on the native x64 test build, down
+  from 1,704. The public calls and result payloads are unchanged.
+- Updated the integration guides, support matrix and chip citations.
+  The hardware guide identifies the exact historical firmware and coverage
+  limits. Unified author and contact metadata.
 
 ### Fixed
 
-- `poll(nowMs, 0)` now reports `waiting` between accelerometer reference
-  readiness checks during configure, reset, boot and recovery. The status
-  read still requires a positive transaction budget.
-- Self-test now proves the current main bank, chip identity and FIFO Bypass
-  before its first write. Failed preflight leaves hardware untouched; observed
-  contradictions invalidate configuration provenance.
-- Filter qualification waits one further output period after the vendor discard
-  interval so the last rejected output has been replaced, including slow ODRs.
-  Clarified that BDU locks a pair only after its read begins.
-- Failed output reads retain possible BDU-held data evidence. Replay releases
-  those pairs with one bounded discard before arming qualification; incomplete
-  diagnostic output-pair ranges are rejected before I/O.
-- Sample and calibration output reads now report their possible DRDY
-  acknowledgement through the common hardware-effect flag, including ambiguous
-  failed reads, without invalidating the verified configuration.
-- FIFO bursts respect output-address rounding when reporting read side effects;
-  long bursts no longer claim acknowledgement of later embedded-event sources.
-- Included profile settling in both CLI examples' configure, reset/boot/
-  recovery, reconcile, and self-test restoration deadlines, so supported slow
-  profiles no longer time out solely because their settling exceeds a fixed
-  command budget. Shared the bounded budget helper through `ProfileCli.h`.
-- Made the native-IDF mapper-boundary checker inspect balanced definition
-  bodies, so function reordering or forward declarations cannot bypass error
-  classification checks. Added mutation regressions to CI.
-- Armed new configuration settling gates from a fresh owner timestamp after
-  the final managed-register readback, with one millisecond of quantization
-  margin for nonzero intervals. Changing transaction budgets and time spent
-  in callbacks can no longer cause early data validity. The shared fix also
-  covers reset/boot/recovery replay, self-test restoration, and reconciliation
-  from untrusted state; trusted reconciliation retains its original gate.
-- Preserved fractional raw means in accelerometer and gyroscope calibration;
-  the conversion now divides in floating point after accumulating the complete
-  fixed-count sample set instead of truncating through an `int16_t` mean.
-- Kept per-operation mismatch evidence separate from lifetime diagnostics, so
-  a later successful operation no longer inherits an older configuration
-  mismatch while `diagnostics()` still retains that evidence.
-- Made owner-visible timing evidence consistent: self-test and calibration now
-  report post-burst cadence waits for positive and zero callback budgets, and
-  final self-test averages clear the completed gate. Reset/boot/recovery and
-  all four vendor self-test settle intervals are armed from a fresh
-  post-write clock sample with a one-tick millisecond quantization margin.
-  Ready-sample retries and self-test/calibration cadence gates now use the same
-  fresh post-callback rule, so synchronous callback time cannot shorten them.
-- Preserved an unexpired `SETTLING` gate across successful read-only
-  reconciliation instead of recomputing and extending data validity.
-- Replaced the Arduino `Wire` write and repeated-start read paths, which
-  compressed or discarded native results, with pinned ESP32 HAL transactions.
-  Timeouts stay typed and context-ambiguous failures retain raw native detail
-  without being mislabeled as busy or as an address/data NACK.
-- Kept the native ESP-IDF CLI available after I2C bus/device initialization
-  failure and retained the typed initialization status in diagnostics. Error
-  mapping is now context-specific: only address probing classifies
-  `ESP_ERR_NOT_FOUND` as an address NACK, while resource/transfer errors remain
-  generic with raw detail.
-- Made owner-soak start rejection terminal instead of spinning in a phase with
-  no accepted token, and replaced invalid full-scale range assertions in both
-  HIL paths with exact raw-to-fixed-unit conversion checks while retaining
-  maxima telemetry.
-- Removed the redundant managed-sample BDU guard after verified-profile
-  validation and clarified the retained, append-only optional status codes.
-- Corrected the `DRDY_PULSE_CFG_G` (`0x0B`) diagnostic writable mask from
-  `0xC0` to `0x81`. Datasheet Table 43 defines only `DRDY_PULSED` (bit 7) and
-  `INT2_WRIST_TILT` (bit 0) as writable; the old mask permitted a reserved
-  must-be-zero bit and rejected the one bit AN5130's wrist-tilt recipe writes.
-  Added `MASK_DRDY_PULSED`/`MASK_INT2_WRIST_TILT` to `CommandTable.h` and
-  pinned both directions in the native suite.
-- Resolved the pre-operation configuration snapshot through
-  `configurationState(nowMs)` instead of the raw member, so an expired settle
-  gate is captured as `KNOWN` before an operation begins.
-- Fixed `tools/run_owner_soak.py`, which crashed immediately with a `TypeError`
-  because its `watchdog_reset()` call was never updated for the required `chip`
-  argument. The runner now takes `--chip` like `run_hil.py` and records it in
-  the summary.
-- Stop recompiling the framework on every PlatformIO build: `generate_version.py`
-  also runs as a `post:` script and adds the build time and commit to project
-  sources only.
+- Zero-budget polls report an armed reference retry wait during configure,
+  reset, boot and recovery. The status read still needs a positive budget.
+- Settling, command guards and sample cadence waits start from fresh owner
+  time after callbacks. Nonzero gates include a clock tick. Qualification
+  reserves a replacement output period after the discard interval. Trusted
+  reconciliation preserves the original validity time and generation.
+- Self-test verifies bank, identity and FIFO Bypass before writing. Self-test
+  and calibration report cadence waits with either zero or positive budgets.
+  Calibration preserves fractional raw means.
+- A failed output read can leave a BDU pair held. Replay releases possible
+  held pairs before settling. Diagnostic reads must cover complete pairs.
+  Per-operation register mismatch evidence stays separate from diagnostics.
+- Sample and calibration reads report possible DRDY acknowledgement, even
+  on ambiguous failures. FIFO address rounding prevents false reports of
+  reads from later event registers.
+- Both stress CLIs now check data-ready effects for samples and require
+  unchanged hardware for probes and reconciliation. The targeted HIL runner
+  correlates terminal output by token, checks sample qualification and
+  conversion evidence, and exercises valid and invalid profile edits.
+- Restricted `DRDY_PULSE_CFG_G` to its documented writable bits and blocked
+  raw writes that enable unsupported routes. Power-down verifies routes and
+  both sensor ODRs off before marking configuration `UNCONFIGURED`.
+- Arduino transactions preserve ESP32 HAL error detail. Native ESP-IDF reports
+  initialization failures through the CLI and classifies address NACKs only
+  in probe context.
+- The owner-soak harness stops on admission failure. Its host runner passes
+  the selected chip to watchdog reset. Both HIL paths check exact fixed-unit
+  conversions and retain measured maxima separately.
+- Build timestamps and Git metadata apply only to project sources, avoiding
+  unnecessary framework rebuilds.
 
-- Corrected the `gyroSettleSamples` source citation to AN5130 Tables 15/16; the
-  previous comment named Table 13, which is the accelerometer table and has no
-  FTYPE column. The returned counts were already correct.
+### Removed
 
-**Documentation**
-
-- Corrected the reset/boot guard comment to distinguish the vendor's 15 ms
-  BOOT interval from the conservative SW_RESET policy, and corrected the
-  audit report's attribution of mismatch-clearing evidence to reconciliation.
-- Repaired stale repository-audit and changelog links exposed by the strict
-  Doxygen and package-contract validation passes.
-- Corrected seven off-by-one/two datasheet page citations in the chip-reference
-  register map, added the missing ESP32-S2 build/upload step to the HIL guide,
-  brought the `AGENTS.md` repository tree and target statement up to date, and
-  refreshed the `SECURITY.md` supported-version table.
+- Completed implementation instructions and superseded audit reports from
+  the active documentation. The [documentation map](docs/DOCUMENTATION.md)
+  links to their history.
+- Duplicate result storage, repeated replay preparation, temporary self-test
+  fields, redundant FIFO decoding and unused helper parameters and returns.
 
 ## [2.1.0] - 2026-08-05
 

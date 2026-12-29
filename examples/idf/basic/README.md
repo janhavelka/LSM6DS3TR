@@ -57,15 +57,14 @@ ESP-IDF facilities:
   gyro sleep, typed LPF/HPF/reference selections, 6D source selection and
   hardware offsets. BDU remains enabled and incompatible filter/dependency
   edits are rejected atomically;
-- `fifo <1..2048 words> [1..32 records]` starts typed motion acquisition into
-  static caller storage retained through terminal consumption. It prints complete
-  vectors only after matching success, plus immutable scale/generation/read-time
-  and loss evidence. `purge <1..2048> [stop]` is explicit destructive maintenance;
-  `stop` drains bounded content, selects Bypass, and reports possible residual
-  loss before later configure/recovery. `profile set fifo continuous 104 1 1 24`
-  atomically stages the FIFO mode, ODR, gyro/accel decimation and watermark.
-  FIFO interpretation and protocol remain in the core; no raw FIFO recipes are
-  present in this native application;
+- `fifo <1..2048 words> [1..32 records]` returns complete motion, temperature
+  or timestamp/step records with interpretation and loss evidence. The CLI
+  holds the buffer through result consumption. `purge <1..2048> [stop]`
+  discards data. The optional stop selects and verifies Bypass before replay.
+- `events [ready|fifo|embedded|orientation|all]` observes configured sources
+  and reports possible and confirmed acknowledgements. `counterreset
+  <timestamp|steps|both>` explicitly resets counters in the timestamp/step
+  Bypass profile.
 - `stress [count] [quantity] [mode]` runs an exact cooperative sample campaign
   (default count 100, quantity `all`, mode `ready`), while
   `stress_mix [count]` rotates probe, reconcile, ready, and direct jobs. Both
@@ -73,7 +72,7 @@ ESP-IDF facilities:
   and terminal/nonzero-transaction/provenance summaries;
 - `selftest [5..100]`,
   `calxl [samples [x y z [max_p2p_g]]]`,
-  `calg [samples [max_p2p_dps]]`, `purge <1..2048> [stop]`, `rreg`, `wreg`, and
+  `calg [samples [max_p2p_dps]]`, `rreg`, `wreg`, and
   `dump` remain explicit stationary-fixture, destructive, or diagnostic
   maintenance commands.
 
@@ -111,8 +110,9 @@ self-test uses the unfiltered vendor recipe and restores the actual verified
 filter/interrupt/FIFO profile with separate primary/restoration status.
 
 Both frameworks derive replay and restoration deadlines from the chosen profile:
-1.6 Hz LPF2 ODR/400 alone needs 200 seconds, plus quantization, any reference
-discard and bus/scheduling allowance. Callback ceilings are multiplied by the
+1.6 Hz LPF2 ODR/400 needs 200 seconds of discard time, a 625 ms replacement
+period and a 1 ms clock margin. Reference mode has its own discard and
+fresh-output waits. Callback ceilings are multiplied by the
 configured transport timeout; sampling reserves all readiness checks and
 cadence waits, and calibration reserves all sample waits/callbacks.
 Profile output prints that interval and

@@ -1479,6 +1479,41 @@ void test_profile_cli_filter_dependencies_reject_without_changing_draft() {
   assertAtomicError(profile, "g_hpf", on, 1, Err::UNSUPPORTED_PROFILE);
 }
 
+void test_profile_cli_stress_effects_match_driver_results() {
+  LSM6DS3TRTest::FakeBus bus;
+  LSM6DS3TR::LSM6DS3TR driver;
+  TEST_ASSERT_TRUE(driver.bind(LSM6DS3TRTest::makeDriverConfig(bus)).ok());
+  const auto timing = [&bus]() { return OperationTiming{bus.nowMs, bus.nowMs + 5000U}; };
+  OperationToken token;
+  TEST_ASSERT_TRUE(driver.startConfigure({}, timing(), token).inProgress());
+  TEST_ASSERT_TRUE(finishOperation(driver, bus, token).status.ok());
+
+  for (JobKind job : {JobKind::PROBE, JobKind::RECONCILE}) {
+    const Status start = job == JobKind::PROBE ? driver.startProbe(timing(), token)
+                                               : driver.startReconcile(timing(), token);
+    TEST_ASSERT_TRUE(start.inProgress());
+    OperationResult result = finishOperation(driver, bus, token);
+    TEST_ASSERT_TRUE(result.status.ok());
+    TEST_ASSERT_TRUE(profile_cli::sessionEffectsMatch(result));
+    result.hardwareStateMayHaveChanged = true;
+    TEST_ASSERT_FALSE(profile_cli::sessionEffectsMatch(result));
+  }
+  for (bool ready : {true, false}) {
+    TEST_ASSERT_TRUE(driver.startSample({SAMPLE_ALL, ready}, timing(), token).inProgress());
+    OperationResult result = finishOperation(driver, bus, token);
+    TEST_ASSERT_TRUE(result.status.ok());
+    TEST_ASSERT_TRUE(profile_cli::sessionEffectsMatch(result));
+    result.hardwareStateMayHaveChanged = false;
+    TEST_ASSERT_FALSE(profile_cli::sessionEffectsMatch(result));
+    result.hardwareStateMayHaveChanged = true;
+    result.events.acknowledgedMask = 0;
+    TEST_ASSERT_FALSE(profile_cli::sessionEffectsMatch(result));
+    result.events.acknowledgedMask = EVENT_DATA_READY;
+    result.events.mayHaveAcknowledgedMask |= EVENT_ORIENTATION;
+    TEST_ASSERT_FALSE(profile_cli::sessionEffectsMatch(result));
+  }
+}
+
 void test_profile_cli_unqualified_sample_requires_explicit_mode() {
   const char* quantities[] = {"all", "accel", "gyro", "temp"};
   const uint8_t masks[] = {SAMPLE_ALL, SAMPLE_ACCELERATION, SAMPLE_ANGULAR_RATE, SAMPLE_TEMPERATURE};
@@ -1536,6 +1571,7 @@ void runProfileCliTests() {
   RUN_TEST(test_profile_cli_filter_equality_covers_new_fields);
   RUN_TEST(test_profile_cli_filter_edits_cover_every_path_and_reject_atomically);
   RUN_TEST(test_profile_cli_filter_dependencies_reject_without_changing_draft);
+  RUN_TEST(test_profile_cli_stress_effects_match_driver_results);
   RUN_TEST(test_profile_cli_unqualified_sample_requires_explicit_mode);
   RUN_TEST(test_profile_cli_narrow_filter_deadlines_cover_low_odr_and_reference_discard);
   RUN_TEST(test_profile_cli_interrupt_enum_parsers_are_total_and_atomic);

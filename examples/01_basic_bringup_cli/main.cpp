@@ -680,9 +680,9 @@ Status validateSessionResult(const OperationResult& result) {
                ? Status::Error(Err::OPERATION_INDETERMINATE,
                                "Session job did not succeed")
                : result.status;
-  if (result.hardwareStateMayHaveChanged)
+  if (!profile_cli::sessionEffectsMatch(result))
     return Status::Error(Err::OPERATION_INDETERMINATE,
-                         "Non-destructive session reported hardware change");
+                         "Unexpected session hardware effects");
   if (result.transactions == 0U)
     return Status::Error(Err::OPERATION_INDETERMINATE,
                          "Session job reported zero transactions");
@@ -882,7 +882,7 @@ void printHelp() {
   Serial.println("Timestamp end has no readable status bit; external GPIO evidence is separate. Acknowledge explicitly with counterreset timestamp (also resets the timer).");
   Serial.println("Booleans: 0/1, off/on, or false/true; unsupported production values are rejected.");
   Serial.println("Stress: stress [1..10000] [all|accel|gyro|temp] [ready|direct|unqualified]");
-  Serial.println("Stress: stress_mix [1..10000] (probe/reconcile/ready/direct, non-destructive)");
+  Serial.println("Stress: stress_mix [1..10000] (probe/reconcile/ready/direct, samples acknowledge DRDY)");
   Serial.println("Maintenance: calxl [samples [x y z [max_p2p_g]]] calg [samples [max_p2p_dps]]");
   Serial.println("FIFO: fifo <1..2048 words> [1..32 records]; acquisition read time is not sample time.");
   Serial.println("Maintenance: purge <1..2048> [stop] rreg <reg> wreg <reg> <value> dump <reg> <1..32>");

@@ -37,11 +37,11 @@
 |---|---|---|
 | `CTRL1_XL.FS_XL` | `00` +/-2 g; `01` +/-16 g; `10` +/-4 g; `11` +/-8 g. | Datasheet, p. 61 |
 | `CTRL2_G.FS_G` | `00` 245 dps; `01` 500 dps; `10` 1000 dps; `11` 2000 dps; `FS_125=1` selects 125 dps. | Datasheet, p. 62 |
-| `CTRL3_C.BDU` | `0` continuous update; `1` output registers not updated until MSB and LSB are read. | Datasheet, p. 63 |
+| `CTRL3_C.BDU` | `0` allows continuous updates. With `1`, reading either byte holds that pair until both bytes have been read. Unread pairs continue to update. | Datasheet, p. 63 and AN5130 §4.4, p. 25 |
 | `CTRL3_C.IF_INC` | `0` disabled; `1` auto-increment enabled. Default is enabled. | Datasheet, p. 63 |
 | `CTRL3_C.SW_RESET` | Set to 1 to reset; bit clears automatically. | Datasheet, p. 63 |
 | `FIFO_CTRL5.FIFO_MODE` | `000` bypass, `001` FIFO stops when full, `011` continuous-to-FIFO, `100` bypass-to-continuous, `110` continuous overwrite. | Datasheet, p. 58 |
-| `CTRL4_C.DRDY_MASK` | Masks data-ready until the selected filter settling path is complete. | Datasheet, p. 64 |
+| `CTRL4_C.DRDY_MASK` | Masks data-ready during accelerometer LPF1 and gyroscope LPF2 settling only. | Datasheet, p. 64 and AN5130 §4.3.1, p. 24 |
 | `FIFO_CTRL2.TIMER_PEDO_FIFO_EN` / `FIFO_TEMP_EN` | Bits 7/3 select mutually exclusive timestamp-plus-step / temperature fourth datasets. | Datasheet, p. 55; AN5130, pp. 94-95 |
 | `FIFO_CTRL2.TIMER_PEDO_FIFO_DRDY` | Bit 6 selects step-event instead of internal triggering for all enabled FIFO datasets when `MASTER_CONFIG.DATA_VALID_SEL_FIFO=0`. | Datasheet, p. 55; AN5130, p. 87 |
 | `FIFO_CTRL4.DEC_DS4_FIFO` | Bits 5:3 select disabled or factors 1/2/3/4/8/16/32 for the complete three-word fourth record. | Datasheet, p. 57 |

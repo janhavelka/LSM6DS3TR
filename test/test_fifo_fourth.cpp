@@ -3,9 +3,7 @@
 #include <unity.h>
 
 #include <cstdint>
-#include <cstring>
 #include <initializer_list>
-#include <limits>
 
 #include "LSM6DS3TR/LSM6DS3TR.h"
 #include "support/FakeBus.h"

@@ -85,14 +85,13 @@ itself or persists from the host's own write.
 **Resolution:** the library polls `CTRL3_C.BOOT` back to zero as its boot
 completion criterion, after the post-write guard described above and within a
 fixed poll ceiling.
-That is a hardware-observed behavior, not a documented ST guarantee: retained
-HIL campaigns pass the boot operation on real silicon. Record it as an
-observation. Do not restate it as a datasheet fact, and re-validate it on
-hardware before relying on it for a different part or revision.
+Earlier hardware campaigns observed successful boot completion. ST does
+not guarantee self-clearing in the cited descriptions. Verify this behavior
+on the target part and revision before relying on it.
 
 ## Local Datasheet Page Count
 
-ST's current PDF contains 115 pages. The repository's PDFium-normalized copy
+ST's Rev 3 PDF contains 115 pages. The repository's PDFium-normalized copy
 contains numbered technical pages 1..114 and omits only page 115, the generic
 ST legal notice.
 
@@ -281,11 +280,11 @@ trigger as `min(max(ODR_XL, ODR_G), ODR_FIFO)`. Its explicit 208 Hz gyro / 104 H
 accel example in section 8.5.2 p. 89 uses FIFO 208 Hz with accel decimation 2.
 
 **Resolution:** follow the later, concrete AN5130 trigger and decimator recipe.
-Each enabled dataset must have effective trigger cadence divided by decimation
-no faster than its active sensor's cadence. Compare register ODR cadence classes
-rather than treating rounded labels such as 833/416 as an exact noninteger
-ratio; the hardware classes form the source's nominal successive 2x cadence
-series. Accelerometer 1.6 Hz is not admitted to this FIFO contract. Gyroscope
+For internal triggering, each motion dataset's effective rate after decimation
+must stay at or below its active sensor's rate. Compare register ODR classes
+as a nominal 2x series to avoid rounding errors from labels such as 833/416.
+The fourth dataset can contain repeated temperature readings. Step-event
+triggering has no regular sample rate. Accelerometer 1.6 Hz is excluded. Gyroscope
 sleep is rejected whenever FIFO is enabled, even when its dataset is off,
 because the source does not establish the shared trigger contribution of the
 sleeping gyro's configured ODR. This is a
@@ -338,13 +337,14 @@ writes `CONFIG_PEDO_THS_MIN=0x10`, keeping reserved bits zero and selecting the
 2 g internal pedometer range. Bank-A writes obey the power-down requirement
 on datasheet p. 97 and use bounded readback/main-bank restoration.
 
-## Package Height On The Live Product Page
+## Package Height
 
-The datasheet and feature summary specify 2.5 x 3.0 x 0.83 mm, while the live
-product-page quality table currently labels the package 2.5 x 3 x 0.86 mm.
+Datasheet Rev 3 p. 1 gives a typical package height of 0.83 mm. The caption
+of Figure 17 on p. 111 lists 0.86 mm for the same LGA-14 package.
 
-**Resolution:** use the original datasheet package drawing and tolerances for
-mechanical/PCB work; do not derive a footprint from either rounded web label.
+**Resolution.** Use the Figure 17 drawing and tolerances for mechanical
+clearance. Follow the separate land-pattern guidance referenced on p. 110
+for PCB layout.
 
 ## Timestamp End-Counter Has No Readable Event Flag
 

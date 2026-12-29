@@ -71,6 +71,16 @@ inline const char* sampleModeName(const SampleRequest& request) {
                                        : request.checkDataReady ? "ready" : "direct";
 }
 
+/// A successful sample reads output high bytes and can acknowledge DRDY.
+/// The other stress jobs (probe and reconcile) must have no such effects.
+inline bool sessionEffectsMatch(const OperationResult& result) {
+  const bool sample = result.kind == JobKind::SAMPLE;
+  const uint8_t expected = sample ? EVENT_DATA_READY : 0U;
+  return result.hardwareStateMayHaveChanged == sample &&
+         result.events.mayHaveAcknowledgedMask == expected &&
+         result.events.acknowledgedMask == expected;
+}
+
 /// Bound all 65 ready checks, their cadence waits, and the final burst.
 inline uint32_t sampleBudgetMs(const DeviceProfile& profile, const SampleRequest& request,
                                 uint32_t timeoutMs) {

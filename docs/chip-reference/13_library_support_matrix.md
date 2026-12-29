@@ -15,12 +15,13 @@
 | BDU, IF_INC, little-endian motion/temperature burst reads | supported | managed profile and `startSample` |
 | Ready-checked accel, gyro, temperature, and combined snapshots | supported | `SampleRequest`; temperature-containing requests require TDA |
 | Conversion to g, dps, and degrees Celsius | supported | allocation-free conversion helpers with profile provenance |
-| Software reset, boot, recovery, power-down | supported | bounded tokened operations, absolute deadline, profile restoration/readback |
+| Software reset, boot, recovery | supported | Replay and verify the desired profile within the operation's absolute deadline |
+| Power-down | supported | Masks and verifies all four route registers, writes and verifies zero in `CTRL1_XL` and `CTRL2_G`, then leaves configuration `UNCONFIGURED`. Replay is explicit. |
 | Built-in accelerometer and gyro self-test | supported | AN5130 procedure in `startSelfTest`, bounded status checks, explicit restoration evidence |
 | Bias estimation/calibration | supported library policy | bounded `startCalibration`; results are explicit and not auto-applied |
 | User offset registers | supported | typed profile, range/weight validation, write/readback |
 | FIFO status evidence within a bounded destructive purge | supported maintenance operation | `startFifoPurge`; optional explicit stop reports possible residual loss |
-| Raw main-bank register/block reads | diagnostic-only | one transaction, no production cache population |
+| Raw main-bank register/block reads | diagnostic-only | One transaction, complete output pairs only. Reads can acknowledge events or consume FIFO words without populating production caches. |
 | Safety-filtered raw register write | diagnostic-only | one transaction, invalidates configuration provenance |
 | SPI host transport | unsupported | core binding is I2C-only; no SPI callback contract exists |
 | Internal-motion FIFO configuration, acquisition, pattern decoding | supported in software; hardware NOT RUN | typed `FifoProfile`, `fifoPatternWord`, bounded `startFifoRead`, caller storage, immutable scale/generation provenance, conservative Continuous occupancy guard (no sticky-overrun assumption) |

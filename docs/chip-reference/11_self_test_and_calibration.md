@@ -1,14 +1,14 @@
 # Self-Test And Calibration
 
-> Source confidence: self-test is a vendor-recommended procedure; calibration
-> is explicit library/application policy. Library status: both are supported as
-> bounded owner-scheduled operations with full-profile restoration/readback and
-> explicit restoration evidence.
+> Both procedures are bounded, owner-scheduled operations. Self-test follows
+> the vendor procedure and reports profile restoration separately. Calibration
+> estimates bias using the verified profile and makes no configuration writes.
 
 ## Accelerometer Self-Test — AN5130 Figure 37
 
-Keep the device stationary for the complete operation. Use the ST procedure,
-not an arbitrary active profile:
+Keep the device stationary for the complete operation. The driver tests the
+accelerometer first, then the gyroscope, and restores the verified profile
+once after both tests.
 
 1. Write `CTRL1_XL=0x38` (52 Hz, +/-4 g), `CTRL2_G=0x00`,
    `CTRL3_C=0x44` (BDU and IF_INC), and `CTRL4_C..CTRL10_C=0x00`.
@@ -22,16 +22,15 @@ not an arbitrary active profile:
 9. Convert using the +/-4 g sensitivity, compute the absolute stimulated minus
    baseline delta per axis, and require 90..1700 mg inclusive.
 10. Write `CTRL1_XL=0x00` to power down the accelerometer, then
-    `CTRL5_C=0x00` to disable self-test, in that order. Only then restore the
-    complete pre-test managed profile.
+    `CTRL5_C=0x00` to disable self-test before starting the gyroscope phase.
 
 Source: AN5130 Rev 1, Figure 37, pp. 99-100; datasheet mechanical
 characteristics, pp. 21-22.
 
 ## Gyroscope Self-Test — AN5130 Figure 36
 
-1. Write `CTRL1_XL=0x00`, `CTRL2_G=0x5C` (208 Hz, +/-2000 dps),
-   `CTRL3_C=0x44`, and `CTRL4_C..CTRL10_C=0x00`.
+1. Write `CTRL2_G=0x5C` (208 Hz, +/-2000 dps). The accelerometer phase has
+   already established `CTRL1_XL=0x00`, `CTRL3_C=0x44` and `CTRL4_C..CTRL10_C=0x00`.
 2. Wait 150 ms.
 3. Wait for `STATUS_REG.GDA`, read and discard the first XYZ sample.
 4. Average five XYZ samples with self-test disabled.
@@ -52,9 +51,10 @@ The public request permits 5..100 averaged samples per phase. Five is ST's
 specified procedure; a larger caller-selected count is a bounded library policy
 that only increases averaging after the same required first-sample discard.
 Each needed sample allows at most three status checks before failing visibly.
-Every sample, including the discarded sample, is separately gated by its test
-ODR and checked ready before the XYZ burst: 20 ms at the 52 Hz accelerometer
-setting and 5 ms at the 208 Hz gyroscope setting, each rounded up. The driver
+The first readiness check for each discard follows the phase's settling
+interval. Each missed check and each nonfinal burst starts a wait for the
+next output period, rounded up to 20 ms at the 52 Hz accelerometer
+setting and 5 ms at the 208 Hz gyroscope setting. The driver
 arms each gate from a fresh caller-clock sample after the preceding callback
 and adds one millisecond so callback duration and integer-clock truncation
 cannot shorten the interval. Reading the high output byte clears the
@@ -121,10 +121,12 @@ override the production API contract.
 
 ## DRDY And Event Effects During Measurement
 
-Calibration performs no configuration writes and preserves selected routes, but
-its output reads can acknowledge corresponding latched DRDY signals. Normal
-samples have the same output-read effect. Terminal acknowledgement masks expose
-confirmed/possible effects; they do not prove that an interrupt was pending.
+Calibration preserves the selected routes. Both calibration and ordinary
+samples can acknowledge latched DRDY signals by reading output bytes.
+An attempted high-byte read sets `hardwareStateMayHaveChanged` and adds
+`EVENT_DATA_READY` to `events.mayHaveAcknowledgedMask`. Success adds the bit
+to `events.acknowledgedMask`. These masks describe the read's effect without
+establishing whether an interrupt was pending.
 Self-test masks and verifies routes before changing sensor/test settings and
 restores them through the shared configure owner. It does not read source
 registers to manufacture a clean event history. Cancellation remains bus-silent.

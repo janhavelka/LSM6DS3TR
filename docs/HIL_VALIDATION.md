@@ -60,7 +60,8 @@ python tools/run_hil.py --port COMx --chip esp32s2 --assert-dtr --expected-psram
 ```
 
 The campaign still runs gyroscope calibration, both sensor self-tests, every
-sampling mode, stress, diagnostics, recovery, and lifecycle procedure. A pass
+default-profile quantity in ready and direct modes, stress, diagnostics,
+recovery and lifecycle procedures. A pass
 with this option does not claim physical accelerometer-calibration coverage.
 
 On Windows, run the upload in a UTF-8 Python console (for example, set
@@ -71,8 +72,9 @@ code page.
 Enabling Win32 long-path support is the system-wide alternative. The short
 Core path above is useful when policy cannot be changed.
 
-The targeted campaign now checks the complete operator surface in deliberate
-phases:
+The targeted campaign covers snapshot acquisition and selected CLI commands.
+The FIFO, counter, interrupt and filter procedures below require separate
+measurements. The runner does not qualify those features.
 
 1. It proves library, Arduino-ESP32, bundled ESP-IDF, flash, and PSRAM metadata;
    bus-ready/address/frequency diagnostics; complete last-error/mismatch
@@ -88,14 +90,14 @@ phases:
    fixture-absent `0x6B`, proves the explicit transport error and its diagnostic
    timestamp/detail, then restores `0x6A` and proves that rebind reset passive
    diagnostic provenance.
-5. It exercises every typed profile field through the device CLI, including
-   ODR, full-scale, power, filter, sleep, HPF-mode, offset, and fixed production
-   invariants; applies and verifies the complete profile; samples with it;
-   checks the coupled 1.6 Hz/low-power rule atomically; and restores/applies the
-   default profile.
+5. It stages selected profile edits and checks the printed draft. Slope,
+   interrupt enable and gyro HPF mode are exercised in the draft and disabled
+   before application. It applies the range, ODR, filter and offset changes,
+   samples, checks low-power ordering at 1.6 Hz and restores the default profile.
 6. It samples all, acceleration, angular rate, and temperature in both
    ready-checked and direct modes, checking terminal timestamps/budgets,
-   nonzero transactions, validity/freshness/quality, raw and full-scale
+   nonzero transactions, data-ready effects, validity, freshness, filter
+   qualification, quality, raw and full-scale
    provenance, monotonic sequence, exact raw-to-fixed-unit conversion, and the
    documented temperature operating range.
 7. It runs exact cooperative `stress` counts in ready and direct modes, an
@@ -114,8 +116,8 @@ phases:
    orientation-dependent accelerometer calibration forms and records that
    limitation in the JSON summary. Failed primary maintenance results never
    count as coverage.
-10. It finishes with a strict invalid-input matrix covering every new grammar
-    family, requires an error status where one is emitted, verifies that
+10. It checks invalid commands, arguments and profile combinations,
+    requires an error status where one is emitted, verifies that
     rejected profile edits are atomic and that the matrix performs no I2C, and
     requires zero final driver transport failures.
 
@@ -155,13 +157,10 @@ this with a monitor that momentarily asserts the boot straps.
 
 ## Retained Physical Evidence
 
-The most recent campaign is summarized here. The firmware banner and the
-subsequent source commit are recorded separately. Older
-per-release run logs are not evidence for today's code; their results are
-summarized per version in
-[CHANGELOG.md](https://github.com/janhavelka/LSM6DS3TR/blob/main/CHANGELOG.md)
-and their full text remains in Git history. Do not append a new block per run -
-replace this one.
+The following record applies only to the listed fixture and firmware.
+For deployment, run the targeted campaign and soak on the candidate build
+with its actual transport and load. Keep the firmware identity, raw logs
+and JSON summaries with the results. Record omissions explicitly.
 
 ### ESP32-S2 expanded campaign
 
@@ -242,17 +241,15 @@ gates.
 
 ## Motion FIFO Qualification
 
-**Status: NOT RUN.** The motion FIFO software change starts from execution
-baseline `362b140990bc4ba2bc7f32cef50f8d9f30b4d3cc`; native behavioral tests
-and prior snapshot HIL logs do not validate the new silicon FIFO path. Use the
-exact final firmware commit and separately authorized hardware fixture. Record
+**Status: NOT RUN.** Snapshot tests cannot establish FIFO behavior. Use the
+candidate firmware and an authorized fixture. Record the exact commit,
 S2/S3, Arduino/native IDF backend, I2C rate/timeout, address strap, wiring,
 part marking, orientation and complete CLI/raw/logic-analyzer evidence.
 
 1. Establish default snapshot bring-up and readback first. Stage
    `profile set fifo continuous 104 1 1 24`, then `profile apply`. Verify with a
    bus trace that FIFO stays in Bypass through complete interpretation readback
-   and settling, and that final FIFO mode write/readback occurs last.
+   and settling. Verify FIFO activation and readback precede any route activation.
 2. Capture `fifo 96 16` with an empty queue and after accumulation. Verify
    automatic `0x3E/0x3F` rounding at 32-byte read boundaries, exact destructive
    count reduction, no reads while EMPTY, wrap and every initial pattern
@@ -270,7 +267,8 @@ part marking, orientation and complete CLI/raw/logic-analyzer evidence.
    In Continuous mode, arrange overflow between status and data consumption,
    including enough overwrite to return the same pattern index. Record whether
    OVER_RUN clears during the burst; the driver must reject post-read occupancy
-   `>= 2042 - N` for an `N`-word burst even with a cleared flag/matching pattern.
+   `>= 2042 - N` for two motion datasets or `>= 2045 - N` for one, where `N`
+   is the burst length in words, even with a cleared flag and matching pattern.
    Check counts immediately below and at this conservative boundary and retain
    the trace showing this owner is the sole consumer. Some coherent nearly full
    Continuous batches are deliberately rejected. In FIFO stop-on-full, verify
@@ -302,11 +300,8 @@ The manual CLI/analyzer procedure above is a separate physical acceptance gate.
 
 ## Fourth Dataset And Counter Qualification
 
-**Status: NOT RUN.** This software task starts from
-`bce83376aa01d0e9836f9175a9993e93128956e5`, after motion-FIFO implementation
-`0cc5ef2e5f395dbf87c6d18aaf81e49112c73f06` and its closeout. Use only a
-separately authorized fixture. Retain exact final commit/build, S2/S3/backend,
-address, wiring, full profile and timestamped raw/CLI/analyzer logs. Historical
+**Status: NOT RUN.** Use an authorized fixture and retain the commit, build,
+target, backend, address, wiring, full profile and timestamped raw/CLI/analyzer logs. Historical
 snapshot or motion-only evidence does not qualify this extension.
 
 1. Configure timestamp/step in Bypass with accelerometer at least 26 Hz. Trace
@@ -321,8 +316,8 @@ snapshot or motion-only evidence does not qualify this extension.
    Bypass; verify timestamp `0xAA` command and software set/clear of step reset,
    along with epoch and possible/confirmed effects. Change 6.4 ms/25 us policy,
    then disable the 25 us counter profile; confirm actual-resolution prereads,
-   required timestamp reset and discontinuity in both cases. No interrupt routes
-   or generic clear-all commands are part of this task.
+   required timestamp reset and discontinuity in both cases. Test interrupt
+   routing separately.
 3. Capture temperature-only and timestamp/step-only FIFO batches, then mixtures
    with one or both motion datasets and every fourth decimator. Check dataset
    order, six-byte layouts from AN5130 Tables 73/74, pattern positions and
@@ -353,15 +348,13 @@ snapshot or motion-only evidence does not qualify this extension.
    below and at `2039 - N`; preserve sole-consumer evidence.
 8. Retain a sustained real application load campaign, including repeated source
    changes and explicit maintenance/replay. Qualify only the cadence, counter,
-   event and continuity claims demonstrated by matching logs; electrical
-   interrupt routing remains a later prompt and is not qualified here.
+   event and continuity claims demonstrated by matching logs. Check electrical
+   interrupt routing in the following campaign.
 
 ## Interrupt And Orientation Qualification
 
-**Status: NOT RUN.** Prompt 03 execution starts on 2026-10-27 from synchronized
-`5b3d6bc1a6d8fe5831e537ba1bc92cef65dad5d5`, after the motion and fourth-dataset
-software acceptance records. Use only a separately authorized fixture. Retain
-exact final commit/build identity, S2/S3/backend, sensor address, complete
+**Status: NOT RUN.** Use an authorized fixture. Retain the exact firmware
+and build identity, target, backend, sensor address, complete
 profile, supply/pull-resistor wiring and raw CLI/logic-analyzer logs. Successful
 register readback and historical snapshot campaigns do not qualify these cases.
 
@@ -384,8 +377,9 @@ register readback and historical snapshot campaigns do not qualify these cases.
    evidence. Reading event status must not drain FIFO, acknowledge unrelated
    sources or silently reconfigure the collection profile.
 4. Under the fixed pedometer profile, exercise step detected on INT1 and step
-   overflow on INT2. Compare nonlatched source duration (1/26 Hz) with pad pulse
-   duration (about 75 us), and routed/global-LIR read-to-clear behavior. Capture
+   overflow on INT2. Compare the nonlatched source duration (one 26 Hz period,
+   about 38 ms) with the pad pulse (about 75 us) and routed/global-LIR
+   read-to-clear behavior. Capture
    several events between reads and under owner loading; qualify only the loss
    behavior actually observed. Raw step wrap is not an expanded total.
 5. Route timestamp end-counter on INT1 and observe its near-saturation request
@@ -397,8 +391,8 @@ register readback and historical snapshot campaigns do not qualify these cases.
 6. Enable 6D/4D with each exact threshold and supported route/latch combination.
    Rotate through positive/negative X/Y/Z positions with independent references.
    Check two-sample recognition, 4D suppression of Z, one-ODR nonlatched requests
-   and routed latched acknowledgement. The supported source path is LPF1 ODR/2;
-   repeat using the optional 6D LPF2 path and its independent source gate. Preserve raw
+   and routed latched acknowledgement. Test the default LPF1 ODR/2 branch,
+   then the optional LPF2 path with its contribution to the shared settling gate. Preserve raw
    direction bytes after read-clear rather than requiring undocumented zeros.
 7. Generate simultaneous causes and events between the four independent source
    callbacks. Check raw/time/valid fields, read mask and confirmed/possible
@@ -421,18 +415,18 @@ register readback and historical snapshot campaigns do not qualify these cases.
 ## Filter transient and qualification campaign
 
 **Status: NOT RUN.** Software regression and CI do not measure filter transient,
-DC response, reference capture or physical orientation response. Use separately
-authorized hardware; this implementation does not authorize flashing or resets.
+DC response, reference capture or physical orientation response. Use an
+authorized fixture and record the firmware and measurement conditions.
 
 1. Capture board/chip identity, commit, full verified profile, owner poll budgets,
    transport callback durations and host timestamps. For every accel LPF1 path,
    LPF2 HPCF code/input, slope/HP code, reference mode and gyro FTYPE, apply a
-   repeatable mechanical step and compare response with AN5130 Tables9/12-16.
+   repeatable mechanical step and compare response with AN5130 Tables 9 and 12-16.
    Include mode/ODR changes, 1.6 Hz, 12.5 Hz and maximum ODR. Distinguish vendor
    99% settling from application-specific precision and sensor tolerance.
 2. Confirm register readback precedes gate arming even with slow callbacks and
-   variable/zero poll budgets. At 1.6 Hz with LPF2 ODR/400 the source count320
-   corresponds to 200 seconds of discard time plus a 625 ms replacement period,
+   variable/zero poll budgets. At 1.6 Hz with LPF2 ODR/400 the 320 discarded samples
+   correspond to 200 seconds of discard time plus a 625 ms replacement period,
    before quantization and transport margin. Verify
    both CLIs derive sufficient deadlines without removing bounded cancellation.
 3. Reference mode captures an initial vector, potentially during initialization;
@@ -453,7 +447,7 @@ authorized hardware; this implementation does not authorize flashing or resets.
    reject. Unaffected accel/temperature retain independent qualification.
    A passing experiment alone does not create a universal bounded HPF guarantee:
    qualified gyro HPF remains an unresolved authoritative-source/physical gate.
-7. Run unfiltered self-test from admitted filtered profiles and verify exact
+7. Run self-test from filtered profiles with FIFO in Bypass and verify exact
    filter/route/FIFO restoration, including restored FILTER_UNQUALIFIED status.
    Verify slope/HP/reference bias calibration rejection; retain calibration
    generation/filter provenance and never automatically reuse an old estimate.

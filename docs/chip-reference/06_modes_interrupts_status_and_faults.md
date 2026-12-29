@@ -1,8 +1,8 @@
 # Modes, Interrupts, Status, And Faults
 
-> Source confidence: vendor fact. Library status: polling status and bounded
-> FIFO acquisition/purge and typed supported interrupt/orientation profiles are
-> implemented in software. New physical qualification remains NOT RUN.
+> The library supports status polling, bounded FIFO acquisition and purge,
+> and typed interrupt and orientation profiles. Physical qualification of
+> FIFO acquisition, interrupt signals and orientation is NOT RUN.
 
 ## ODR And Power Modes
 
@@ -26,7 +26,7 @@
 
 | Register | Role | Source |
 |---|---|---|
-| `WAKE_UP_SRC`, `TAP_SRC`, `D6D_SRC` | Wake/free-fall, tap, and 6D orientation event sources. | Datasheet, pp. 70-71 |
+| `WAKE_UP_SRC`, `TAP_SRC`, `D6D_SRC` | Wake/free-fall, tap, and 6D orientation event sources. | Datasheet, pp. 70-72 |
 | `FUNC_SRC1`, `FUNC_SRC2`, `WRIST_TILT_IA` | Embedded-function, sensor-hub, and wrist-tilt event source flags. | Datasheet, pp. 86-87 |
 | `SENS_SYNC_SPI_ERROR_CODE` | Sensor-sync SPI error code. | Datasheet, p. 93 |
 
@@ -34,10 +34,10 @@
 
 ### Audited route, dependency and acknowledgement matrix
 
-Prompt 03 source audit (before implementation), 2026-10-27: datasheet
-DocID030071 Rev 3 pp. 59-60, 72, 79-80, 86, 88-89, 92-93; AN5130 Rev 1
-pp. 24, 33-35, 38-41, 50-52, 57, 96. These are silicon facts; the support
-matrix records the implementation status separately.
+The routing and acknowledgement rules come from datasheet DocID030071 Rev 3,
+pp. 59-60, 72, 79-80, 86, 88-89, 92-93 and AN5130 Rev 1, pp. 24, 33-35,
+38-41, 50-52, 57, 96. The [support matrix](13_library_support_matrix.md)
+identifies which routes and dependencies the library implements.
 
 | Source | Direct INT1 | Direct INT2 | Dependency | Observation and acknowledgement |
 |---|---|---|---|---|
@@ -53,8 +53,9 @@ matrix records the implementation status separately.
 Global CTRL3_C polarity/drive apply to both pads. CTRL4_C.INT2_on_INT1
 combines INT2 signals onto INT1 without creating missing direct routes.
 DRDY_PULSE_CFG_G bit 7 selects 75 us motion DRDY pulses; status flags remain
-latched. TAP_CFG.LIR is separate. Nonlatched 6D lasts one accel ODR period;
-nonlatched step source flags last 1/26 Hz while step pad pulses are about 75 us.
+latched. TAP_CFG.LIR is separate. Nonlatched 6D lasts one accel ODR period.
+Nonlatched step source flags last one 26 Hz period (about 38 ms), while step
+pad pulses last about 75 us.
 FUNC_SRC2 has no supported cause and no timestamp-end status bit.
 
 6D thresholds encode 80/70/60/50 degrees in TAP_THS_6D bits 6:5. D4D_EN=1

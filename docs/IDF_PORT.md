@@ -45,7 +45,7 @@ budget.
 
 ## Native CLI Ownership Details
 
-The expanded example is an application owner, not an alternate driver layer:
+The example coordinates the following operations in the owner task.
 
 - `status`/`diag` report bus readiness, selected and bound address, frequency,
   timeout, retained bus-initialization status, configuration
@@ -73,29 +73,22 @@ The expanded example is an application owner, not an alternate driver layer:
   owner transport, successful frequency replacement preserves verified sensor
   configuration.
 - `profile set` uses the shared framework-neutral `ProfileCli.h` parser. It
-  copies the staged `DeviceProfile`, applies one typed field, validates the
-  complete candidate, and commits only on success. All profile fields have an
-  explicit CLI representation; unsupported production values such as BDU off,
-  interrupt enable, gyro HPF enable, slope/high-pass output, and 6D
-  filtering are accepted as grammar probes but rejected atomically by the
-  production validator. `profile apply` is the ordinary tokened configure job.
-- `fifo <1..2048 words> [1..32 records]` starts typed motion acquisition into
-  static caller storage retained through terminal consumption. It prints complete
-  vectors only after matching success, plus immutable scale/generation/read-time
-  and loss evidence. `purge <1..2048> [stop]` is explicit destructive maintenance;
-  `stop` drains bounded content, selects Bypass, and reports possible residual
-  loss before later configure/recovery. `profile set fifo continuous 104 1 1 24`
-  atomically stages the FIFO mode, ODR, gyro/accel decimation and watermark.
-  FIFO interpretation and protocol remain in the core; no raw FIFO recipes are
-  present in this native application;
-- `stress [count] [quantity] [mode]` and `stress_mix [count]` are fixed-memory
-  application coordinators over ordinary driver jobs. They keep only counters,
-  first/last failure, pending request identity, sequence/generation evidence,
-  and transport baselines; they do not add a request queue or retry policy.
-  Every terminal result is checked for success, a nonzero transaction count,
-  transaction bounds, a
-  non-destructive hardware-effect claim, and job-specific provenance before it
-  counts as successful.
+  validates the complete draft before committing a change. Managed profiles
+  require BDU. Filter combinations and route dependencies are checked before
+  I/O. `profile apply` starts the normal configure job.
+- `fifo <1..2048 words> [1..32 records]` reads complete motion, temperature or
+  timestamp/step records into static caller storage. The CLI prints records
+  only after matching success. `purge <1..2048> [stop]` is destructive. The
+  optional stop selects and verifies Bypass and reports possible residual loss.
+- `events` reads selected sources. Reading routed, latched sources may
+  acknowledge them. `counterreset` requires the timestamp/step Bypass profile.
+- `sample gyro unqualified` explicitly opts into direct gyro HPF output.
+  Ready-checked gyro sampling, gyro FIFO and gyro calibration reject that path.
+- `stress` and `stress_mix` coordinate ordinary driver jobs. They check
+  terminal success, transaction bounds and effect evidence. Samples must
+  report data-ready acknowledgement, the requested validity and freshness,
+  a stable generation and advancing sequence. Probe and reconcile must
+  report no hardware change.
 
 The complete command/value grammar, including self-test and calibration
 arguments, is maintained in the main

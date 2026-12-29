@@ -50,6 +50,9 @@ SAMPLE_RE = re.compile(
     r"fresh=0x([0-9A-Fa-f]+) read_ms=(\d+) quality=(\w+) "
     r"xl_fs_g=([^\s]+) g_fs_dps=([^\s]+)"
 )
+SAMPLE_QUALIFIED_RE = re.compile(
+    r"\bqualified_mask=0x([0-9A-Fa-f]+) qualification_is_not_freshness=yes"
+)
 RAW_SAMPLE_RE = re.compile(
     r"raw accel=(-?\d+),(-?\d+),(-?\d+) "
     r"gyro=(-?\d+),(-?\d+),(-?\d+) temp=(-?\d+)"
@@ -235,26 +238,19 @@ class SerialCli:
 
     def job(self, command: str, timeout_s: float = 35.0) -> JobResult:
         self.send(command)
-        token: int | None = None
 
-        def correlated_result(
-            text: str, accepted_end: int, expected_token: int
-        ) -> re.Match[str] | None:
-            matches = [
-                match
-                for match in RESULT_RE.finditer(text, accepted_end)
-                if int(match.group(1)) == expected_token
-            ]
-            return matches[-1] if matches else None
-
-        def terminal(text: str) -> bool:
-            nonlocal token
+        def correlated_result(text: str) -> re.Match[str] | None:
             accepted_matches = list(re.finditer(r"accepted token=(\d+)", text))
             if not accepted_matches:
-                return False
+                return None
             accepted = accepted_matches[-1]
-            token = int(accepted.group(1))
-            result = correlated_result(text, accepted.end(), token)
+            results = list(RESULT_RE.finditer(text, accepted.end()))
+            if not results or results[-1].group(1) != accepted.group(1):
+                return None
+            return results[-1]
+
+        def terminal(text: str) -> bool:
+            result = correlated_result(text)
             if result is None:
                 return False
             result_block = text[result.start():]
@@ -263,10 +259,22 @@ class SerialCli:
             kind = result.group(2)
             state = result.group(3)
             if kind == "sample" and state == "succeeded":
-                return SAMPLE_RE.search(result_block) is not None
+                sample = SAMPLE_RE.search(result_block)
+                if (sample is None or SAMPLE_QUALIFIED_RE.search(result_block) is None
+                        or RAW_SAMPLE_RE.search(result_block) is None):
+                    return False
+                mask = int(sample.group(3), 16)
+                conversions = (
+                    (0x01, ACCEL_CONVERTED_RE),
+                    (0x02, GYRO_CONVERTED_RE),
+                    (0x04, TEMPERATURE_CONVERTED_RE),
+                )
+                return all(pattern.search(result_block) for bit, pattern in conversions if mask & bit)
             if kind == "probe" and state == "succeeded":
                 return "who_am_i=" in result_block
-            if kind in ("configure", "recover", "reconcile") and state == "succeeded":
+            if state == "succeeded" and kind in (
+                "configure", "reset", "boot", "recover", "reconcile", "powerdown"
+            ):
                 return "valid_after_ms=" in result_block
             if kind == "selftest":
                 return "restore_code=" in result_block
@@ -277,14 +285,7 @@ class SerialCli:
             return True
 
         output = self.read_until(terminal, timeout_s)
-        if token is None:
-            raise HilFailure(f"{command!r} was not accepted: {output!r}")
-        accepted_matches = list(re.finditer(r"accepted token=(\d+)", output))
-        if not accepted_matches:
-            raise HilFailure(f"{command!r} was not accepted: {output!r}")
-        accepted = accepted_matches[-1]
-        token = int(accepted.group(1))
-        result_match = correlated_result(output, accepted.end(), token)
+        result_match = correlated_result(output)
         if result_match is None:
             raise HilFailure(f"malformed terminal result for {command!r}: {output!r}")
         result_block = output[result_match.start():]
@@ -293,7 +294,7 @@ class SerialCli:
             raise HilFailure(f"missing correlated status for {command!r}: {output!r}")
         return JobResult(
             command=command,
-            token=token,
+            token=int(result_match.group(1)),
             kind=result_match.group(2),
             state=result_match.group(3),
             transactions=int(result_match.group(4)),
@@ -303,7 +304,7 @@ class SerialCli:
             status_message=status_match.group(3).strip(),
             started_ms=int(result_match.group(7)),
             completed_ms=int(result_match.group(8)),
-            output=output,
+            output=result_block,
         )
 
 
@@ -325,12 +326,14 @@ def require_success(result: JobResult, expected_kind: str) -> None:
         result.completed_ms >= result.started_ms,
         f"{result.command}: completion timestamp precedes admission",
     )
-    if expected_kind in {"probe", "sample", "reconcile", "calibration"}:
+    if expected_kind in {"probe", "reconcile"}:
         require(not result.changed, f"{result.command}: read-only job reported change")
+    # Successful sample and calibration bursts acknowledge data-ready flags.
     if expected_kind in {
-        "configure", "reset", "boot", "recover", "powerdown", "selftest"
+        "configure", "reset", "boot", "recover", "powerdown", "selftest",
+        "sample", "calibration",
     }:
-        require(result.changed, f"{result.command}: write job omitted change evidence")
+        require(result.changed, f"{result.command}: missing hardware effect evidence")
 
 
 def parse_status_code(output: str) -> int:
@@ -387,12 +390,16 @@ def parse_driver_state(output: str) -> tuple[str, str, str, str, int, int, int]:
 
 def parse_profile(output: str, label: str = "staged") -> dict[str, str]:
     fields: dict[str, str] = {}
-    prefix = f"profile {label} "
+    prefixes = (f"profile {label} ", f"filters {label} ")
     for line in output.replace("\r", "").splitlines():
-        if not line.startswith(prefix):
+        if not line.startswith(prefixes):
             continue
-        for key, value in re.findall(r"([a-zA-Z0-9_]+)=([^\s]+)", line[len(prefix):]):
-            fields[key] = value
+        # Route names repeat on both pins and overlap the orientation mode.
+        record = line.split(" ", 2)[2]
+        pin = record.partition(" ")[0]
+        prefix = f"{pin}_" if pin in ("int1", "int2") else ""
+        for key, value in re.findall(r"([a-zA-Z0-9_]+)=([^\s]+)", record):
+            fields[prefix + key] = value
     required = {
         "xl_odr", "xl_fs_g", "xl_power", "xl_lpf2", "xl_slope_hp",
         "xl_6d_lpf", "g_odr", "g_fs_dps", "g_power", "g_lpf1", "g_hpf",
@@ -444,10 +451,8 @@ def require_stress_success(output: str, kind: str, requested: int) -> dict[str, 
 def command_rejected(cli: SerialCli, command: str, expected: str) -> None:
     output = cli.exchange(command, expected)
     require("accepted token=" not in output, f"invalid command was accepted: {command}")
-    statuses = list(STATUS_CODE_RE.finditer(output))
-    if statuses:
-        require(int(statuses[-1].group(1)) != 0,
-                f"invalid command reported success: {command}")
+    if "status=" in output:
+        require(parse_status_code(output) != 0, f"invalid command reported success: {command}")
 
 
 def run_invalid_matrix(cli: SerialCli) -> int:
@@ -489,14 +494,15 @@ def run_invalid_matrix(cli: SerialCli) -> int:
         ("profile set xl_fs 3", "status="),
         ("profile set xl_power turbo", "status="),
         ("profile set xl_lpf2 2", "status="),
-        ("profile set xl_slope_hp 1", "status="),
+        ("profile set xl_slope_hp 2", "status="),
         ("profile set xl_6d_lpf 1", "status="),
         ("profile set g_odr 1.6", "status="),
         ("profile set g_fs 126", "status="),
         ("profile set g_power turbo", "status="),
         ("profile set g_lpf1 2", "status="),
-        ("profile set g_hpf 1", "status="),
+        ("profile set g_hpf 2", "status="),
         ("profile set g_hpf_mode 0.1", "status="),
+        ("profile set g_hpf_mode 0.260", "status="),  # HPF is disabled.
         ("profile set g_sleep 2", "status="),
         ("profile set bdu 0", "status="),
         ("profile set offset_weight 2", "status="),
@@ -505,7 +511,7 @@ def run_invalid_matrix(cli: SerialCli) -> int:
         ("profile set offset 0 0", "status="),
         ("profile set offset 0 0 0 0", "status="),
         ("profile set fifo 1", "status="),
-        ("profile set interrupts 1", "status="),
+        ("profile set interrupts 2", "status="),
         ("sample nope", "expected sample"),
         ("sample all nope", "expected sample"),
         ("sample all ready extra", "expected sample"),
@@ -573,17 +579,22 @@ def parse_sample(
     match = SAMPLE_RE.search(result.output)
     if match is None:
         raise HilFailure(f"missing converted sample in {result.output!r}")
+    qualified = SAMPLE_QUALIFIED_RE.search(result.output)
+    if qualified is None:
+        raise HilFailure(f"missing sample qualification in {result.command}")
     sample = {
         "sequence": int(match.group(1)),
         "generation": int(match.group(2)),
         "valid": int(match.group(3), 16),
         "fresh": int(match.group(4), 16),
+        "qualified": int(qualified.group(1), 16),
         "read_ms": int(match.group(5)),
         "quality": match.group(6),
         "xl_fs_g": match.group(7),
         "g_fs_dps": match.group(8),
     }
     require(sample["valid"] == expected_mask, f"wrong valid mask in {result.command}")
+    require(sample["qualified"] == expected_mask, f"wrong qualified mask in {result.command}")
     require(sample["generation"] > 0, f"missing sample generation in {result.command}")
     require(result.started_ms <= sample["read_ms"] <= result.completed_ms,
             f"sample timestamp is outside its operation in {result.command}")
@@ -808,30 +819,44 @@ def run_targeted(
             "unexpected profile defaults")
     require(parse_status_code(cli.exchange("profile validate", "status=")) == 0,
             "valid staged profile failed validation")
-    for command in (
+
+    def stage_profile(*commands: str) -> dict[str, str]:
+        for command in commands:
+            require(parse_status_code(cli.exchange(command, "configure_required=yes")) == 0,
+                    f"profile setter failed: {command}")
+        return parse_profile(cli.exchange("profile show", "profile locked"))
+
+    # Exercise optional settings in the draft only. Restore qualified paths
+    # before applying the profile and requesting a ready-checked gyro sample.
+    draft = stage_profile(
+        "profile set xl_slope_hp 1",
+        "profile set interrupts 1",
+        "profile set g_hpf 1",
+        "profile set g_hpf_mode 0.260",
+    )
+    require(draft["xl_slope_hp"] == "on" and draft["interrupts"] == "on" and
+            draft["g_hpf"] == "on" and draft["g_hpf_mode"] == "0.260",
+            "optional profile settings were not staged")
+    staged = stage_profile(
+        "profile set xl_slope_hp 0",
+        "profile set g_hpf false",
         "profile set xl_odr 208",
         "profile set xl_fs 4",
         "profile set xl_power lp",
         "profile set g_fs 500",
         "profile set xl_lpf2 1",
-        "profile set xl_slope_hp 0",
         "profile set xl_6d_lpf off",
         "profile set g_odr 208",
         "profile set g_power lp",
         "profile set g_power hp",
         "profile set g_lpf1 on",
-        "profile set g_hpf false",
-        "profile set g_hpf_mode 0.260",
         "profile set g_sleep off",
         "profile set bdu true",
         "profile set offset_weight 16",
         "profile set offset 1 -2 3",
         "profile set fifo 0",
         "profile set interrupts false",
-    ):
-        require(parse_status_code(cli.exchange(command, "configure_required=yes")) == 0,
-                f"profile setter failed: {command}")
-    staged = parse_profile(cli.exchange("profile show", "profile locked"))
+    )
     require(staged["xl_fs_g"] == "4" and staged["g_fs_dps"] == "500",
             "full-scale profile setters were not staged")
     require(staged["xl_odr"] == "208" and staged["g_odr"] == "208" and
@@ -839,14 +864,14 @@ def run_targeted(
             "ODR/power profile setters were not staged")
     require(staged["xl_lpf2"] == "on" and staged["g_lpf1"] == "on",
             "filter profile setters were not staged")
-    require(staged["g_hpf_mode"] == "0.260", "HPF mode field was not staged")
+    require(staged["g_hpf_mode"] == "0.016", "disabled HPF did not restore its default mode")
     require(staged["offset_weight_mg"] == "16" and staged["offset_x"] == "1" and
             staged["offset_y"] == "-2" and staged["offset_z"] == "3",
             "offset profile setters were not staged")
     require(staged["xl_slope_hp"] == "off" and staged["xl_6d_lpf"] == "off" and
             staged["g_hpf"] == "off" and staged["bdu"] == "on" and
             staged["fifo"] == "off" and staged["interrupts"] == "off",
-            "fixed production-invariant setters were not staged safely")
+            "staged profile did not restore the expected settings")
     require_success(cli.job("profile apply"), "configure")
     applied = cli.exchange("profile", "profile locked")
     require("profile verified available=yes matches_staged=yes" in applied,
@@ -854,14 +879,11 @@ def run_targeted(
     require_success(cli.job("sample all ready"), "sample")
 
     cli.exchange("profile defaults", "profile defaults staged")
-    for command in (
+    low_power = stage_profile(
         "profile set xl_odr 208",
         "profile set xl_power lp",
         "profile set xl_odr 1.6",
-    ):
-        require(parse_status_code(cli.exchange(command, "configure_required=yes")) == 0,
-                f"valid low-power transition failed: {command}")
-    low_power = parse_profile(cli.exchange("profile", "profile locked"))
+    )
     require(low_power["xl_odr"] == "1.6" and low_power["xl_power"] == "lp",
             "1.6 Hz low-power profile was not staged")
     rejected_transition = cli.exchange("profile set xl_power hp", "status=")
@@ -897,7 +919,7 @@ def run_targeted(
     mixed_summary = require_stress_success(mixed, "stress_mix", 8)
     require(mixed_summary["probes"] == 2 and mixed_summary["reconciles"] == 2 and
             mixed_summary["samples"] == 4,
-            "stress_mix did not execute the deterministic non-destructive rotation")
+            "stress_mix did not execute the expected job rotation")
     summary["stress_mix"] = mixed_summary
 
     cli.send("stress 10000 temp ready")

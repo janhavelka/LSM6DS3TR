@@ -2,6 +2,9 @@
 
 ## Supported Versions
 
+This table covers released versions. The 2.3.0 development manifests do
+not represent a published release.
+
 | Version | Supported          |
 | ------- | ------------------ |
 | 2.1.x   | :white_check_mark: |

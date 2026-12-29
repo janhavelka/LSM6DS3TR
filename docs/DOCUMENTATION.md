@@ -1,51 +1,35 @@
 # Documentation Map
 
-This directory contains maintained guidance, authoritative vendor sources,
-curated chip notes, and locally generated API pages. They do not all have the
-same authority.
+## Using the driver
 
-## Maintained Contracts And Guidance
+- [README](../README.md) covers installation, the owner loop, examples and validation.
+- [Public headers](../include/LSM6DS3TR) define the supported API and its limits.
+- [Native ESP-IDF integration](IDF_PORT.md) covers the component and the application-owned bus.
+- The [chip reference](chip-reference/00_reference_index.md) links the datasheet
+  and AN5130 to register behavior, timing, conversions and source ambiguities.
+  Check the [support matrix](chip-reference/13_library_support_matrix.md) before
+  using a silicon feature in an application.
+- The [changelog](https://github.com/janhavelka/LSM6DS3TR/blob/main/CHANGELOG.md)
+  distinguishes released APIs from development changes.
 
-- [Project README](../README.md): supported behavior, ownership contract,
-  installation, examples, and validation.
-- [Public API headers](../include/LSM6DS3TR): Doxygen contracts for supported
-  types and operations.
-- [ESP-IDF port guide](IDF_PORT.md): native component and application-owned
-  transport boundary.
-- [HIL validation guide](https://github.com/janhavelka/LSM6DS3TR/blob/main/docs/HIL_VALIDATION.md): repeatable targeted and
-  owner-soak procedures plus retained validation evidence.
-- <a href="chip-reference/00_reference_index.md">Maintained chip reference</a>:
-  source-audited,
-  AI-facing translation of LSM6DS3TR-C registers, modes, conversions, timing,
-  procedures, vendor ambiguities, and library support boundaries.
-Changes to supported behavior must update the applicable public Doxygen,
-README, guide, and <a href="../CHANGELOG.md">changelog</a> in the same change.
+## Verification and qualification
 
-## Generated Reference
+From a repository checkout, run `python tools/build_docs.py` to generate
+`docs/doxygen/html/index.html`. The generated tree is ignored. Update source
+comments and the applicable guides when changing supported behavior.
 
-- `docs/doxygen/`: ignored local output produced by
-  `python tools/build_docs.py`. Do not edit or commit it.
+[Hardware validation](https://github.com/janhavelka/LSM6DS3TR/blob/main/docs/HIL_VALIDATION.md)
+covers the targeted CLI campaign, owner soak, separate feature campaigns
+and retained fixture evidence. Deployment qualification (R1) remains open
+for the intended firmware and backend. The FIFO, counter, interrupt and
+filter features (R2) have software support. Their physical qualification
+remains open, and [gyro HPF settling](chip-reference/12_source_ambiguities.md#gyroscope-hpf-has-no-qualified-settling-bound)
+has no vendor-backed qualification rule.
 
-## Repository-Only Audit Material
+## Repository sources and history
 
-- [Finding-by-finding triage](https://github.com/janhavelka/LSM6DS3TR/blob/main/docs/AUDIT_TRIAGE.md)
-  separates open work, corrected claims and historical fixes. It includes a
-  reproduction of the reference-filter wait reporting issue.
-- [December functional audit](https://github.com/janhavelka/LSM6DS3TR/blob/main/docs/functional-audit-2026-12-25.md)
-  records the scope and limits of the December 25 native review.
-- [Optional feature implementation prompts](https://github.com/janhavelka/LSM6DS3TR/blob/main/docs/prompts/README.md):
-  ordered instructions for audit R2 FIFO, fourth-dataset, interrupt and filter
-  work, with source evidence, regression criteria and CI closeout. All four
-  software scopes are implemented. Physical qualification remains open.
-- [Retained branch review](https://github.com/janhavelka/LSM6DS3TR/blob/main/docs/RETAINED_BRANCH_AUDIT.md):
-  historical audit/port dispositions, current capability limits, remaining
-  physical qualification, and the retain/retire workflow.
-- [Code audit resolution report](https://github.com/janhavelka/LSM6DS3TR/blob/main/docs/CODE_AUDIT.md):
-  finding-by-finding verification, implementation decisions, deviations from
-  the original proposals, and closure evidence. It is retained in the source
-  repository but excluded from published library packages.
-
-
+- The [archived audit triage](https://github.com/janhavelka/LSM6DS3TR/blob/a8c430515898baaf264db1740f913e4babaf369a/docs/AUDIT_TRIAGE.md)
+  preserves the original findings, reproductions and links to the dated reports.
 - The official [datasheet](https://www.st.com/resource/en/datasheet/lsm6ds3tr-c.pdf)
   and [AN5130](https://www.st.com/resource/en/application_note/dm00472670-lsm6ds3trc-alwayson-3d-accelerometer-and-3d-gyroscope-stmicroelectronics.pdf)
   PDFs, their mechanically extracted text, and local hashes are retained in the

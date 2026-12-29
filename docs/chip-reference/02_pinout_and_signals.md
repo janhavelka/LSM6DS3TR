@@ -45,7 +45,7 @@ the library does not invent independent per-pin electrical settings. Appropriate
 pull resistors, MCU voltage compatibility, GPIO setup, ISR attachment and
 notification scheduling remain the application's responsibility. Verify the
 selected electrical policy with the actual board and a logic analyzer before
-claiming qualification. New electrical and pulse tests are **NOT RUN**.
+claiming qualification. Electrical and pulse tests are **NOT RUN**.
 
 `CTRL4_C.INT2_on_INT1` combines enabled INT2 signals onto INT1 in logic OR.
 Direct route restrictions still apply: temperature and step overflow belong to

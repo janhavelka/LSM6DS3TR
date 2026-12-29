@@ -5,7 +5,6 @@
 
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <limits>
 
 #include "LSM6DS3TR/LSM6DS3TR.h"
@@ -458,6 +457,7 @@ void test_active_and_pending_operations_cannot_be_overwritten() {
                           static_cast<uint8_t>(driver.bind(makeDriverConfig(replacementBus)).code));
   TEST_ASSERT_FALSE(rejected.valid());
   (void)runToTerminal(driver, bus);
+  const uint32_t before = bus.transferCalls;
   TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(Err::RESULT_PENDING),
                           static_cast<uint8_t>(driver.startProbe(timing(bus), rejected).code));
   TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(Err::RESULT_PENDING),
@@ -466,9 +466,24 @@ void test_active_and_pending_operations_cannot_be_overwritten() {
       static_cast<uint8_t>(Err::RESULT_PENDING),
       static_cast<uint8_t>(
           driver.diagnosticWriteRegister(cmd::REG_CTRL1_XL, 0, bus.nowMs).code));
+  uint8_t value = 0;
+  TEST_ASSERT_TRUE(driver.diagnosticReadRegister(cmd::REG_WHO_AM_I, value, bus.nowMs).code ==
+                   Err::RESULT_PENDING);
   TEST_ASSERT_EQUAL_UINT32(0u, replacementBus.transferCalls);
   TEST_ASSERT_FALSE(rejected.valid());
-  (void)take(driver, first);
+  for (uint8_t budget = 0; budget <= 1U; ++budget) {
+    const PollResult pending = driver.poll(bus.nowMs, budget);
+    TEST_ASSERT_TRUE(pending.token == first && pending.kind == JobKind::PROBE);
+    TEST_ASSERT_TRUE(pending.state == OperationState::SUCCEEDED && pending.status.ok());
+    TEST_ASSERT_FALSE(pending.waiting);
+    TEST_ASSERT_EQUAL_UINT8(0U, pending.transactionsUsed);
+    TEST_ASSERT_EQUAL_UINT32(before, pending.transactions);
+    TEST_ASSERT_EQUAL_UINT32(MAX_PROBE_TRANSACTIONS, pending.transactionLimit);
+  }
+  TEST_ASSERT_EQUAL_UINT32(before, bus.transferCalls);
+  const OperationResult result = take(driver, first);
+  TEST_ASSERT_EQUAL_HEX8(cmd::WHO_AM_I_VALUE, result.probe.whoAmI);
+  TEST_ASSERT_TRUE(driver.poll(bus.nowMs, 1).state == OperationState::IDLE);
   TEST_ASSERT_TRUE(driver.startProbe(timing(bus), rejected).inProgress());
   TEST_ASSERT_TRUE(rejected.valid());
   TEST_ASSERT_NOT_EQUAL(first.value, rejected.value);

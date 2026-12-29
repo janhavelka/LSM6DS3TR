@@ -9,7 +9,7 @@ LSM6DS3TR-C is a system-in-package with a 3-axis digital accelerometer and a 3-a
 
 | Area | Facts | Source |
 |---|---|---|
-| Package | 2.5 mm x 3.0 mm x 0.83 mm plastic LGA. | Datasheet, p. 15 |
+| Package | 2.5 mm x 3.0 mm plastic LGA, 0.83 mm typical height. Use the mechanical drawing for tolerances. | Datasheet, pp. 1, 15, 111 (Figure 17) |
 | Accelerometer full-scale | +/-2 g, +/-4 g, +/-8 g, +/-16 g. | Datasheet, p. 21 |
 | Gyroscope full-scale | +/-125, +/-250, +/-500, +/-1000, +/-2000 dps. | Datasheet, pp. 21-22 |
 | Accelerometer ODR | 1.6 Hz low-power-only, then 12.5, 26, 52, 104, 208, 416, 833, 1666, 3332, 6664 Hz. | Datasheet, p. 22 |

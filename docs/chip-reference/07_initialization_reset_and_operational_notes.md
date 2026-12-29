@@ -9,7 +9,7 @@
 1. Power `VDD` and `VDDIO`. Pins are high-impedance during the power-on sequence; registers are inaccessible for the 15 ms trimming boot, which ends with both sensors powered down. Do not confuse this digital boot interval with the typ. 35 ms sensor turn-on characteristic. Source: datasheet, pp. 24, 47; AN5130, p. 49.
 2. Select I2C by holding `CS` high or SPI by holding `CS` low. Source: datasheet, p. 20.
 3. Read `WHO_AM_I` (`0x0F`) and expect `0x6A`. Source: datasheet, p. 60.
-4. For 16-bit output pairs, set `CTRL3_C.BDU=1`; output registers then hold their values until both MSB and LSB are read. Source: datasheet, p. 63.
+4. Set `CTRL3_C.BDU=1` to hold each 16-bit pair from the first byte read until the second. Unread pairs continue to update (datasheet p. 63 and AN5130 §4.4, p. 25).
 5. For burst reads, keep `CTRL3_C.IF_INC=1`; register addresses then auto-increment during multi-byte I2C or SPI transfers. Default is enabled. Source: datasheet, p. 63.
 6. Configure full scales in `CTRL1_XL` and `CTRL2_G`, then set nonzero ODRs to enable accelerometer and/or gyroscope. Source: datasheet, pp. 61-62.
 7. Poll `STATUS_REG` or route data-ready signals to INT pins, then burst-read output registers. Source: datasheet, pp. 59-60, 72-76.

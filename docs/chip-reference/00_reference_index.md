@@ -1,27 +1,22 @@
 # LSM6DS3TR-C Maintained Chip Reference
 
-This is the repository's AI- and engineer-facing translation of the
-LSM6DS3TR-C silicon documentation. Read it before changing register constants,
-configuration validation, conversion math, operation timing, or chip-facing
-behavior. It is designed to make routine library work possible without
-reinterpreting the vendor PDFs.
+This reference connects the LSM6DS3TR-C silicon documentation to the library.
+Read the relevant topics before changing register constants, configuration
+validation, conversion math, operation timing or other chip-facing behavior.
 
-This reference describes the chip, not just this library. Every topic therefore
-keeps two separate labels where the distinction matters:
+The topics distinguish silicon behavior from library support using two labels.
 
 - **Source confidence:** `vendor fact`, `vendor ambiguity`, or
   `engineering inference`.
 - **Library status:** `supported`, `diagnostic-only`, or `unsupported`.
 
-`unsupported` means the silicon has the capability but the production library
-does not expose a typed, replayable contract for it. It does not mean that the
-datasheet claim is false.
+`unsupported` means the production library lacks a typed, replayable contract
+for that capability.
 
 ## Current Official Source Baseline
 
-Verified against ST's live product documentation on **2026-07-31**. ST still
-publishes the same revisions; there is no newer LSM6DS3TR-C datasheet revision
-to migrate to.
+Verified against ST's live product documentation on **2026-07-31**. The table
+records the revisions checked on that date.
 
 | Authority | Official source | Revision / date | Official pages | Repository evidence |
 |---|---|---|---:|---|
@@ -54,7 +49,7 @@ When a maintained note conflicts with an ST source, stop and update the note,
 the ambiguity ledger, the affected code/test, and the changelog together. Do
 not choose whichever statement is more convenient.
 
-## Reading Order For AI Coders
+## Topics
 
 | Topic | Purpose |
 |---|---|

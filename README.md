@@ -9,6 +9,9 @@ locking, task, monotonic clock, deadlines, scheduling, retries, health policy,
 and bus recovery. The library owns only LSM6DS3TR-C protocol and operation
 state.
 
+This guide covers the **unreleased 2.3.0** source tree. For the latest
+tagged release, use the [v2.1.0 guide](https://github.com/janhavelka/LSM6DS3TR/blob/v2.1.0/README.md).
+
 ## Contract At A Glance
 
 - `bind()` and `unbind()` perform zero I2C.
@@ -18,8 +21,9 @@ state.
   budget. A time-only wait stage uses zero callbacks.
 - Every job also has a hard total callback ceiling; the accepted ceiling and
   actual count are returned in the terminal result.
-- One hardware operation may be active and one terminal result may be pending.
-- `cancelActiveJob()` is bus-silent and publishes a terminal cancelled result.
+- One slot holds the active operation or its pending result. Take the result
+  before starting another job or using diagnostic I/O.
+- `cancelActiveJob(nowMs)` is bus-silent and publishes a terminal cancelled result.
 - `takeResult(token, out)` delivers the matching terminal result exactly once.
 - Every operation uses one absolute deadline in the caller's 64-bit monotonic
   uptime domain. Progress never renews it.
@@ -38,23 +42,27 @@ accelerometer/gyroscope FIFO acquisition with optional temperature or joint
 timestamp/step records, typed INT1/INT2 routing and bounded 6D/4D event
 observation. FIFO and routes default to disabled. External sensors,
 trigger-switched FIFO modes and unrelated event engines remain unsupported.
-Software verification is separate from physical qualification; new FIFO,
-counter, electrical, pulse, interrupt-loss and orientation cases are **NOT RUN**.
+See the [support matrix](docs/chip-reference/13_library_support_matrix.md)
+for details by feature.
+The [hardware validation guide](https://github.com/janhavelka/LSM6DS3TR/blob/main/docs/HIL_VALIDATION.md)
+records the remaining physical checks for FIFO, counters, interrupts,
+orientation and filter response. Gyro HPF output is explicitly unqualified.
 
 ## Installation
 
 ### PlatformIO
 
-Add this repository at an exact release tag or commit:
+To use all the APIs in this guide, replace `<commit>` with a reviewed
+commit from this development line. Rebuild the library and application
+together when updating. The driver's private storage layout has changed.
 
 ```ini
 lib_deps =
-  https://github.com/janhavelka/LSM6DS3TR.git#v2.1.0
+  https://github.com/janhavelka/LSM6DS3TR.git#<commit>
 ```
 
-The new FIFO, counter and interrupt APIs documented here are part of unreleased
-2.3.0. Pin an exact reviewed implementation commit to use them; no 2.3.0 release
-tag has been published.
+For the released API, pin `#v2.1.0`. That tag predates typed FIFO acquisition,
+fourth datasets, counter resets, interrupt routes and the expanded filters.
 
 The repository's `platformio.ini` pins pioarduino `platform-espressif32`
 55.03.311 (Arduino-ESP32 3.3.11 and ESP-IDF 5.5.5), while CI pins the required
@@ -62,7 +70,7 @@ PlatformIO Core 6.1.19. Consuming applications retain control of their own
 platform version. Native ESP-IDF component CI remains an independent ESP-IDF
 5.4.4 compatibility target.
 
-The ESP32-S3 example and HIL environments describe the validated fixture's
+The ESP32-S3 example and HIL environments use the original fixture's
 4 MB embedded flash and 2 MB QSPI PSRAM. Override those board settings when
 building the repository examples for different ESP32-S3 hardware.
 
@@ -93,9 +101,10 @@ for the component and transport-owner contract.
 
 ## Owner-Safe Quick Start
 
-The transport callbacks are synchronous physical attempts. Each must enforce
-the supplied timeout and map platform errors to `Status`. They must not retry
-or recover the bus.
+Each transport callback must make one synchronous attempt within the supplied
+timeout and map platform errors to `Status`. The application supplies the
+callbacks, bus context and clock in this example. Call `startImu()` once from
+the owner and handle an admission error before polling.
 
 ```cpp
 #include "LSM6DS3TR/LSM6DS3TR.h"
@@ -103,23 +112,18 @@ or recover the bus.
 LSM6DS3TR::LSM6DS3TR imu;
 LSM6DS3TR::OperationToken token{};
 
-LSM6DS3TR::DriverConfig binding{};
-binding.i2cWrite = appI2cWrite;
-binding.i2cWriteRead = appI2cWriteRead;
-binding.i2cUser = &applicationBus;
-binding.address = LSM6DS3TR::SensorAddress::SA0_GND;  // 0x6A
-binding.i2cTimeoutMs = 20;
+LSM6DS3TR::Status startImu() {
+  LSM6DS3TR::DriverConfig binding{};
+  binding.i2cWrite = appI2cWrite;
+  binding.i2cWriteRead = appI2cWriteRead;
+  binding.i2cUser = &applicationBus;
+  binding.address = LSM6DS3TR::SensorAddress::SA0_GND;  // 0x6A
+  binding.i2cTimeoutMs = 20;
 
-LSM6DS3TR::Status status = imu.bind(binding);  // zero I2C
-if (!status.ok()) {
-  // Reject configuration; no hardware was touched.
-}
-
-const uint64_t now = applicationUptimeMs();
-LSM6DS3TR::OperationTiming timing{now, now + 5000};
-status = imu.startConfigure(LSM6DS3TR::DeviceProfile{}, timing, token);
-if (!status.ok() && !status.inProgress()) {
-  // Admission failed; token is not usable.
+  const auto status = imu.bind(binding);
+  if (!status.ok()) return status;
+  const uint64_t now = applicationUptimeMs();
+  return imu.startConfigure(LSM6DS3TR::DeviceProfile{}, {now, now + 5000}, token);
 }
 ```
 
@@ -138,7 +142,7 @@ if (imu.operationActive()) {
 
 if (imu.resultPending()) {
   LSM6DS3TR::OperationResult result{};
-  status = imu.takeResult(token, result);
+  const auto status = imu.takeResult(token, result);
   if (status.ok()) {
     // Correlate by token and inspect result.state, result.status,
     // transactions/transactionLimit, hardwareStateMayHaveChanged,
@@ -147,10 +151,10 @@ if (imu.resultPending()) {
 }
 ```
 
-`startConfigure()` begins with its own WHO_AM_I check, so a profile is never
-written before identity is established. Use `startProbe()` when presence and
+`startConfigure()` first checks the main register bank, then WHO_AM_I
+and FIFO Bypass before any profile write. Use `startProbe()` when presence and
 identity must be checked independently. Both expect WHO_AM_I `0x6A` at the
-bound address (`0x6A` or `0x6B`). A successful transfer that returns another
+bound address (`0x6A` for SA0 low, `0x6B` for SA0 high in the `VDD_IO` domain). A successful transfer that returns another
 chip ID invalidates any prior verified provenance.
 
 ## Operation Lifecycle
@@ -166,12 +170,14 @@ durable identifiers across driver recreation or restart.
 start -> ACTIVE -> poll in caller-sized chunks -> terminal result -> take once
             |                     |
             +-- cancel ----------> CANCELLED
-            +-- deadline --------> TIMED_OUT / INDETERMINATE
+            +-- deadline --------> TIMED_OUT
 ```
 
 The terminal states are `SUCCEEDED`, `FAILED`, `CANCELLED`, `TIMED_OUT`, and
-`INDETERMINATE`. `hardwareStateMayHaveChanged` distinguishes failures that
-occurred after hardware could have been affected. A partially applied or
+`INDETERMINATE`. Check `hardwareStateMayHaveChanged` even on success. A
+sample or calibration burst can acknowledge data-ready flags. The result's
+`events.mayHaveAcknowledgedMask` and `events.acknowledgedMask` distinguish
+attempted reads from successful ones. A partially applied or
 ambiguous configuration is never presented as verified.
 
 Starter return values describe admission: an accepted operation returns
@@ -184,7 +190,7 @@ operation outcome. `Status::msg` always points to static storage, while
 `Status::detail` is error-specific diagnostic context.
 
 Do not discard an accepted request merely because an application-side queue
-deadline expired. Call `cancelActiveJob()`, then take its matching cancelled
+deadline expired. Call `cancelActiveJob(nowMs)`, then take its matching cancelled
 result. `unbind()` is the hard local teardown: it performs no I2C and discards
 active and untaken local state.
 
@@ -254,7 +260,7 @@ writes.
 | Steady state | `startSample`, `startProbe`, `startFifoRead`, `startEventRead` | Zero-I2C admission, caller deadline, and per-poll transaction cap. Ready-checked samples may wait and poll status; direct samples are labelled unverified. |
 | Runtime multi-step | `startConfigure`, `startReset`, `startBoot`, `startRecover`, `startReconcile`, `startPowerDown` | Progress, deadline, cancellation, partial-effect reporting, and configuration readback share one operation model. Reset/boot contain a bus-silent device-inaccessible gate armed from a fresh post-command clock sample for at least 15 ms, rather than a delay. |
 | Maintenance/diagnostic | `startSelfTest`, `startCalibration`, `startFifoPurge`, `startCounterReset` | Explicit deadline and caller budget. Self-test averages 5..100 samples per phase; calibration accepts 1..1000 samples; purge discards at most 1..2048 FIFO words; counter reset explicitly changes the selected raw-counter epoch. |
-| Advanced single transaction | `diagnosticReadRegister`, `diagnosticReadBlock`, `diagnosticWriteRegister` | Serialized application diagnostics only. Maximum block read is 32 bytes. No call is accepted during a job. Writes are restricted and invalidate configuration provenance. |
+| Advanced single transaction | `diagnosticReadRegister`, `diagnosticReadBlock`, `diagnosticWriteRegister` | Serialized application diagnostics only. Maximum block read is 32 bytes. Requires an idle driver with no pending result. Writes are restricted and invalidate configuration provenance. |
 
 The chip has no nonvolatile programming procedure in this library. Calibration
 results are returned to the caller; persistence, endurance policy, versioning,
@@ -308,16 +314,21 @@ zero-transaction-budget poll. Read-only reconciliation preserves an existing
 trusted validity timestamp and generation; untrusted state requires a new conservative gate.
 The source tables use the maximum documented transition requirement when the
 prior state is unknown. One further output period allows the last discarded
-sample to be replaced before the gate qualifies output. Reference initialization consumes one ready-checked
-XYZ vector in bounded stages before publishing the configured state.
+sample to be replaced before the gate qualifies output.
+
+Reference initialization consumes one ready-checked XYZ vector within three
+checks. Before each retry and again after the discard, the next poll arms
+a full output period plus the clock margin. A zero-budget
+poll reports the wait without reading status. Publication, FIFO activation
+and route activation wait for the fresh output period to end.
 Possible and confirmed consumption are reported separately. FIFO collection
 starts only after these gates; its initial per-sensor vectors are discarded
 by the FIFO owner, so late host reads never qualify pre-transition records.
 
 A failed output burst can leave a BDU byte pair held. Managed samples and
-calibration then reject until verified replay releases it. Configure
-and recovery reserve one conditional 14-byte discard before their fresh time
-gate, including after a new binding. Reconciliation stays read-only and does
+calibration are blocked until verified replay releases it. Profile replay
+reserves one conditional 14-byte discard before its fresh time gate,
+including after a new binding. Reconciliation stays read-only and does
 not clear a held-pair condition. Diagnostics cannot clear that condition either.
 Diagnostic output reads must contain complete
 16-bit pairs; single-byte output reads are rejected before I2C.
@@ -485,7 +496,7 @@ Conversion is pure and does not read mutable driver state:
 
 ```cpp
 LSM6DS3TR::ConvertedSample converted{};
-status = LSM6DS3TR::convertSample(result.sample, converted);
+const auto conversion = LSM6DS3TR::convertSample(result.sample, converted);
 ```
 
 Converted integer units are micro-g, micro-degrees-per-second, and
@@ -500,8 +511,8 @@ FIFO ODR, separate gyro/accel decimation and a 0..2047-word watermark. The
 default motion schema uses internal triggering and full 16-bit XYZ. The selected sensor
 must be active. Gyroscope sleep is rejected for every enabled FIFO profile,
 even when gyro batching is off, because the shared trigger under sleep is not
-established by the source. FIFO trigger cadence divided by each decimation
-must not exceed that sensor's cadence. Accelerometer 1.6 Hz is excluded from
+established by the source. With internal triggering, each motion dataset's
+rate after decimation must stay within its sensor's cadence. Accelerometer 1.6 Hz is excluded from
 FIFO profiles. Decimation factors are off, 1, 2, 3, 4, 8, 16 and 32; the pure
 `fifoPatternWord()` helper bounds the untagged pattern at 96 trigger ticks and
 393 words with a fourth dataset (105 words for motion only), including factor 3. Watermark zero is always reached and never acts
@@ -522,12 +533,13 @@ LSM6DS3TR::FifoReadRequest request{};
 request.records = records;
 request.capacity = 16;
 request.maxWords = 96;
-status = imu.startFifoRead(request, timing, token);
+const uint64_t now = applicationUptimeMs();
+const auto status = imu.startFifoRead(request, {now, now + 10000}, token);
 // Keep records alive and untouched through the matching takeResult().
 // Use records[0..result.fifoRead.records) only for a matching successful result.
 ```
 
-The caller supplies capacity 1..682 records and a maximum of 1..2048 consumed
+The caller supplies capacity for 1..682 records and a maximum of 1..2048 consumed
 words; null pointers, zero/oversized bounds and unverified profiles are rejected
 without I2C. Recompute `timing` from the current owner clock for every operation.
 On acceptance the buffer is cleared and becomes scratch storage until terminal
@@ -568,7 +580,8 @@ may have stopped. All FIFO reads and configuration changes must remain under
 the same serialized owner for this evidence to be meaningful.
 
 Configure keeps FIFO in Bypass while applying/verifying the complete image and
-waiting for settling; active collection is enabled and verified last. Changing
+waiting for settling. It enables and verifies collection before activating
+any selected interrupt routes. Changing
 scale, ODR or any interpretation while hardware FIFO is live is rejected before
 interpretation writes. Reset, boot, recovery, self-test and power-down apply the
 same rule. `startReconcile()` stays read-only and cannot assign a fresh verified
@@ -624,7 +637,7 @@ conversion per event. `INTERNAL` retains the existing shared motion-trigger
 cadence. Sensor-hub triggers and trigger-switched operating modes remain
 unsupported.
 
-Configure establishes fixed bank-A pedometer parameters with both sensors
+For timestamp/step profiles, configure establishes fixed bank-A pedometer parameters with both sensors
 proved powered down, verifies them, and restores/proves the main bank before
 normal configuration. The policy is 2 g pedometer processing, threshold 16,
 six debounce steps, 1040 ms debounce, and no step-delta batching. Selection or
@@ -725,8 +738,8 @@ and the managed IF_INC/BDU prerequisites, then destroys unread FIFO data. Its
 result reports initial unread count/pattern, discarded words, final unread
 count, overrun, and truncation. It performs at most `maxWords + 5` callbacks
 (or two more when `stopCollection` is requested),
-retries none, and completes only after the final FIFO status read or a terminal
-failure. The unread count must be zero exactly when `FIFO_EMPTY` is asserted;
+without retries. A successful stop also writes and verifies Bypass after
+the final FIFO status read. The unread count must be zero exactly when `FIFO_EMPTY` is asserted;
 either contradictory status fails visibly, and asserted `FIFO_EMPTY` always
 prevents a destructive read. It is not a FIFO acquisition or waveform API.
 
@@ -756,9 +769,10 @@ uses the tokened counter-reset operation and its effect result.
 
 Keep diagnostic access out of normal sensor adapters. It exists for controlled
 bring-up and service work, not application configuration recipes.
-Sensor-sync and DRDY-pulse configuration are managed and read back as zero by
-the production profile. Accepted diagnostic writes to those registers
-invalidate configuration provenance, and reconciliation detects the mismatch.
+The managed image keeps sensor synchronization disabled. It sets
+`DRDY_PULSED` from the shared interrupt profile and verifies that choice on
+readback. Diagnostic writes cannot enable unsupported routes. Reconciliation
+checks the desired managed bytes when the retained evidence permits it.
 `CommandTable.h` exposes chip protocol constants for such controlled work; a
 constant's presence is not a claim that version 2 provides a typed production
 profile for that feature.
@@ -793,14 +807,15 @@ This repository does not invent those decisions or add a second bus owner.
 ## Examples
 
 - [Arduino owner-safe CLI](examples/01_basic_bringup_cli/main.cpp) uses a fixed
-  input buffer, application-owned `Wire`, a wrap-extended 64-bit uptime, one
+  input buffer, application-owned `Wire` setup and ESP32 HAL transfers,
+  a wrap-extended 64-bit uptime, one
   callback per owner poll, token correlation, cancellation, and exact-once
   result taking.
 - [Native ESP-IDF example](examples/idf/basic) uses `app_main`, fixed C
   buffers, `driver/i2c_master.h`, `esp_timer_get_time`, and FreeRTOS yielding.
   It does not use Arduino compatibility code.
 - The repository-only [ESP32-S3 owner-soak harness](https://github.com/janhavelka/LSM6DS3TR/blob/main/examples/02_owner_soak/main.cpp)
-  runs a low-output, fixed-memory physical campaign with one callback per poll
+  runs a low-output, fixed-memory physical campaign with at most one callback per poll
   and checks all ready/direct quantity combinations on-device.
 
 ### Bring-Up CLI
@@ -819,19 +834,19 @@ remain available as evidence while work is active.
 | `job [current\|last]`, `result` | Show the cooperative session counters, active driver token/kind, cumulative and per-poll transaction evidence, wait/status state, and optionally the cached last terminal result. `result` is the `job last` convenience form; it does not call `takeResult()` again. |
 | `bind`, `unbind`, `cancel` | Bind/unbind are zero-sensor-I2C lifecycle operations. `cancel` is the normal bus-silent terminal path. `unbind` is an explicit hard teardown that may discard an active or untaken result and clears cached evidence. |
 | `scan` | Cooperatively issue one address-only ACK check per owner turn for the two valid SA0 addresses, `0x6A` and `0x6B`. ACK is presence only; `probe` still performs the WHO_AM_I identity proof. |
-| `addr [0x6a\|0x6b]` | Show or select the driver address. A changed address replaces the binding without a sensor transfer, resets configuration/diagnostic provenance, and requires a new `probe`/`configure`. |
+| `addr [0x6a\|0x6b]` | Show or select the driver address. A changed address replaces the binding without a sensor transfer, resets configuration/diagnostic provenance, and requires a fresh `configure` for managed sampling. |
 | `freq [100000\|400000]` | Show or select an owner-controlled I2C rate allowed by the chip. A successful owner-side clock/handle change preserves verified sensor configuration. |
 | `probe`, `configure`, `sample [all\|accel\|gyro\|temp] [ready\|direct\|unqualified]` | Start the matching tokened driver job. `configure` applies the staged profile; ready/direct/unqualified modes retain distinct freshness and filter-qualification evidence. |
 | `reset`, `boot`, `recover`, `reconcile`, `powerdown` | Start the bounded lifecycle procedure and publish its exact terminal configuration/effect evidence. |
 | `selftest [5..100]` | Run both vendor self-test paths with the requested samples per baseline/stimulated phase; the default is 5. The fixture must be stationary. |
 | `calxl [samples [x y z [max_p2p_g]]]` | Run 1..1000 accelerometer samples (default 32) against an expected gravity vector (default `0 0 1`, each component -16..16 g, vector magnitude 0.8..1.2 g) and a positive peak-to-peak limit up to 4 g (default 0.08 g). The CLI derives its absolute deadline from sample count and the verified accelerometer ODR. |
 | `calg [samples [max_p2p_dps]]` | Run 1..1000 gyroscope samples (default 32) with a positive peak-to-peak limit up to 2000 dps (default 3 dps). The CLI derives its absolute deadline from sample count and the verified gyroscope ODR. |
-| `fifo <1..2048 words> [1..32 records]` | Bounded typed acquisition into persistent CLI storage, raw XYZ with immutable scales/generation/read uptime and complete loss evidence; cached results print records only while their buffer token still matches. |
+| `fifo <1..2048 words> [1..32 records]` | Read motion, temperature or timestamp/step records into fixed CLI storage. Cached output includes records only while their buffer token matches. |
 | `counterreset <timestamp\|steps\|both>` | Explicit bounded counter reset in a known timestamp/step Bypass profile; timestamp reset also acknowledges its end-counter request and reports epoch/effects. |
 | `events [ready\|fifo\|embedded\|orientation\|all]` | Bounded source observation; `all` selects only configured groups. Routed latched step/orientation reads can acknowledge sources, and partial-read/effect evidence remains visible. |
 | `purge <1..2048> [stop]`, `rreg <reg>`, `wreg <reg> <value>`, `dump <reg> <1..32>` | Explicit maintenance/diagnostic calls. Purge is destructive; `stop` explicitly drains bounded content then selects Bypass, reports possible residual loss, and requires explicit replay. Accepted raw writes invalidate configuration provenance; diagnostics are never normal acquisition policy. |
-| `stress [count] [quantity] [mode]` | Cooperatively run an exact 1..10000 operation count (default 100), validating terminal kind/state/status, nonzero bounded transactions, no hardware-change claim, sample masks/freshness, stable configuration generation, monotonic sequence, and conversion. Quantity defaults to `all`; mode defaults to `ready`, and quantity/mode may be supplied while count is omitted. |
-| `stress_mix [count]` | Run a deterministic non-destructive rotation of probe, reconcile, ready-checked sample, and direct sample. It reports exact success/failure and transport deltas and accepts `cancel`. |
+| `stress [count] [quantity] [mode]` | Cooperatively run an exact 1..10000 operation count (default 100), validating terminal kind/state/status, nonzero bounded transactions, expected data-ready acknowledgement, sample masks/freshness, stable configuration generation, monotonic sequence, and conversion. Quantity defaults to `all`; mode defaults to `ready`, and quantity/mode may be supplied while count is omitted. |
+| `stress_mix [count]` | Rotate through probe, reconcile, ready-checked sample and direct sample. Probe and reconcile must leave hardware unchanged. Sample reads acknowledge data-ready. Use a qualified profile for this rotation. |
 
 `profile`, `profile show`, `cfg`, and `settings` print the staged draft plus
 the driver's desired and verified copies and whether each matches. `profile
@@ -934,11 +949,10 @@ extraction.
 
 CI also compiles the native IDF example for `esp32s2` and `esp32s3` with
 ESP-IDF 5.4.4. Hardware-in-loop validation is separate from host and compile
-evidence. The expanded version 2.1 campaign passed on the ESP32-S2 fixture with
-accelerometer calibration explicitly omitted because no validated gravity
-orientation was available. Maintained commands, exact coverage limits, and
-retained physical results are in
-the [HIL validation guide](https://github.com/janhavelka/LSM6DS3TR/blob/main/docs/HIL_VALIDATION.md).
+evidence. The [retained ESP32-S2 campaign](https://github.com/janhavelka/LSM6DS3TR/blob/main/docs/HIL_VALIDATION.md#retained-physical-evidence)
+predates the v2.1.0 tag, the current driver and the HAL adapter. It omitted
+accelerometer calibration and the hour-long soak. Deployment qualification
+requires evidence from the intended firmware, backend and fixture.
 
 ### API Documentation
 
@@ -960,17 +974,9 @@ from the generated reference because it is a low-level register-fact catalog,
 not a typed production feature contract. Use it only with the controlled
 diagnostic APIs and the cited vendor documentation.
 
-The [retained branch review](https://github.com/janhavelka/LSM6DS3TR/blob/main/docs/RETAINED_BRANCH_AUDIT.md)
-records historical audit/port dispositions, remaining qualification work,
-and the retain/retire workflow.
-The [optional feature implementation prompts](https://github.com/janhavelka/LSM6DS3TR/blob/main/docs/prompts/README.md)
-define the ordered FIFO, fourth-dataset, interrupt and filter work from audit R2;
-the prompts themselves do not implement those features.
-
 ## Migrating From 1.x
 
-Version 2 is intentionally breaking. Every removed version 1 feature has an
-explicit replacement or restriction:
+The following migration paths target the current development API.
 
 | Version 1 surface | Version 2 replacement or restriction |
 | --- | --- |

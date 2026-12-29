@@ -4,7 +4,6 @@
 
 #include <cstdint>
 #include <cstring>
-#include <limits>
 #include <initializer_list>
 
 #include "LSM6DS3TR/LSM6DS3TR.h"

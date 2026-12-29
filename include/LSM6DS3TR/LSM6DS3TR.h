@@ -62,7 +62,7 @@ enum class JobKind : uint8_t {
   NONE,         ///< No operation.
   PROBE,        ///< Main-bank and WHO_AM_I identity check.
   CONFIGURE,    ///< Complete profile write and readback.
-  SAMPLE,       ///< Atomic raw measurement snapshot.
+  SAMPLE,       ///< Raw measurement burst.
   RESET,        ///< Software reset and profile restoration.
   BOOT,         ///< Device boot/reload and profile restoration.
   RECOVER,      ///< Caller-requested device recovery and profile restoration.
@@ -136,7 +136,7 @@ enum class SampleQuality : uint8_t {
   FILTER_UNVERIFIED   ///< Explicit direct read includes unqualified HPF; freshMask is zero.
 };
 
-/// @brief Quantity and readiness policy for one atomic sample operation.
+/// @brief Quantity and readiness policy for one managed burst read.
 struct SampleRequest {
   uint8_t quantityMask = SAMPLE_ALL;  ///< Nonzero subset of SAMPLE_ALL.
   bool checkDataReady = true;  ///< Require fresh status evidence before the burst.
@@ -155,7 +155,7 @@ struct FilterProvenance {
   GyroPowerMode gyroPowerMode = GyroPowerMode::HIGH_PERFORMANCE;  ///< Gyro mode.
 };
 
-/// @brief Atomic raw sample plus the immutable interpretation provenance.
+/// @brief Raw burst with immutable interpretation provenance.
 struct RawSampleResult {
   uint64_t readUptimeMs = 0;  ///< Caller-clock time associated with the burst.
   uint64_t sequence = 0;  ///< Saturating sequence within this driver instance.
@@ -435,7 +435,7 @@ struct OperationResult {
   uint64_t completedUptimeMs = 0;  ///< Caller-clock terminal observation time.
   ProbeResult probe = {};  ///< Identity evidence when the job checked WHO_AM_I.
   ConfigurationResult configuration = {};  ///< Configuration evidence at completion.
-  RawSampleResult sample = {};  ///< Atomic raw sample for SAMPLE jobs.
+  RawSampleResult sample = {};  ///< Raw burst and provenance for SAMPLE jobs.
   SelfTestResult selfTest = {};  ///< Measurements and restoration evidence for SELF_TEST.
   CalibrationResult calibration = {};  ///< Candidate bias for CALIBRATION jobs.
   FifoPurgeResult fifoPurge = {};  ///< Destructive progress for FIFO_PURGE jobs.
@@ -459,8 +459,8 @@ struct PollResult {
 
 /// @brief Passive diagnostics. Counters never gate or retry I2C.
 struct DriverDiagnostics {
-  uint32_t transportSuccesses = 0;  ///< Saturating lifetime success count.
-  uint32_t transportFailures = 0;  ///< Saturating lifetime failure count.
+  uint32_t transportSuccesses = 0;  ///< Saturating success count since the last successful bind.
+  uint32_t transportFailures = 0;  ///< Saturating failure count since the last successful bind.
   Status lastTransportError = Status::Ok();  ///< Most recent callback failure.
   uint64_t lastTransportErrorUptimeMs = 0;  ///< Caller time of that failure.
   uint32_t configGeneration = 0;  ///< Current verified generation.
@@ -606,7 +606,7 @@ Status decodeAngularRate(const RawAxes& raw, GyroFs fullScale, IntegerAxes& outM
 int32_t decodeTemperatureMilliC(int16_t raw);
 
 /// @brief Convert every valid field using provenance carried by the raw sample.
-/// @param raw Atomic raw sample and interpretation provenance.
+/// @param raw Raw sample and interpretation provenance.
 /// @param out Receives the converted sample atomically on success.
 /// @return OK or INVALID_PARAM for inconsistent masks, quality, or scale.
 /// @note READY_CHECKED requires freshMask == validMask; DIRECT_UNVERIFIED
@@ -684,7 +684,8 @@ public:
   Status startConfigure(const DeviceProfile& profile, const OperationTiming& timing,
                         OperationToken& token);
 
-  /// @brief Start one atomic managed sample.
+  /// @brief Start one managed burst read.
+  /// @note BDU protects byte pairs. Individual conversions may occur at different times.
   /// @note Gyro HPF requires checkDataReady=false and allowUnqualifiedFilter=true;
   /// its result has FILTER_UNVERIFIED quality and no freshness claim. Other
   /// qualified requested channels retain their independent qualifiedMask bits.
@@ -720,8 +721,8 @@ public:
   Status startRecover(const OperationTiming& timing, OperationToken& token);
 
   /// @brief Read back the entire desired managed image without writing it.
-  /// @note Readback cannot restore lost provenance for an active FIFO profile;
-  /// that case requires stopCollection maintenance and configure/recover.
+  /// @note Readback cannot restore lost FIFO, counter-policy or reference-discard
+  /// provenance. Stop active collection explicitly before configure or recovery.
   /// @param timing Admission time and absolute deadline.
   /// @param token Receives a nonzero token only when accepted.
   /// @return IN_PROGRESS when accepted, otherwise a zero-I2C admission error.
@@ -823,7 +824,7 @@ public:
   Status takeResult(OperationToken token, OperationResult& out);
 
   /// @param nowMs Current caller-owned monotonic time.
-  /// @return Current configuration state, including transition from SETTLING to KNOWN.
+  /// @return Current configuration state, including transitions from SETTLING to KNOWN or FILTER_UNQUALIFIED.
   ConfigurationState configurationState(uint64_t nowMs) const;
 
   /// @return Current verified configuration generation.
@@ -850,8 +851,8 @@ public:
   DriverDiagnostics diagnostics(uint64_t nowMs) const;
 
   /// @name Advanced one-transaction diagnostic access
-  /// These calls are unavailable during an operation. Reads do not update
-  /// production caches, but device-defined read side effects still apply (for
+  /// These calls require an idle driver with no pending result. Reads do not
+  /// populate production caches. Device-defined read side effects still apply (for
   /// example FIFO consumption or clearing a latched source). Any accepted write
   /// invalidates configuration provenance and prior samples because its hardware
   /// effect may be ambiguous.
@@ -899,7 +900,9 @@ private:
   static constexpr uint16_t CONFIGURE_REFERENCE_ARM = CONFIGURE_REFERENCE_READ + 1U;
 
   Status _start(JobKind kind, const OperationTiming& timing, OperationToken& token);
-  PollResult _pollOne(uint64_t nowMs);
+  Status _startReplay(JobKind kind, const OperationTiming& timing, OperationToken& token);
+  void _pollOne(uint64_t nowMs);
+  PollResult _pollResult(uint8_t used) const;
   Status _stepProbe(uint64_t nowMs);
   Status _stepConfigure(uint64_t nowMs, bool reconcileOnly);
   Status _stepSample(uint64_t nowMs);
@@ -957,8 +960,8 @@ private:
       ConfigurationState::UNCONFIGURED;
   uint64_t _validAfterBeforeOperationMs = 0;
 
+  // Retained in place after completion. Pending results block starts and diagnostic I/O.
   OperationResult _workingResult = {};
-  OperationResult _terminalResult = {};
 
   DeviceProfile _desiredProfile = {};
   DeviceProfile _verifiedProfile = {};
@@ -986,7 +989,6 @@ private:
 
   uint64_t _sampleSequence = 0;
   SampleRequest _sampleRequest = {};
-  uint8_t _sampleStatus = 0;
 
   SelfTestRequest _selfTestRequest = {};
   CalibrationRequest _calibrationRequest = {};
@@ -997,8 +999,6 @@ private:
   uint16_t _fifoPatternWords = 0;
   uint8_t _fifoAxesCount = 0;
   Status _primaryStatus = Status::Ok();
-  RawAxes _phaseBaseline = {};
-  RawAxes _phaseStimulus = {};
   int64_t _sumX = 0;
   int64_t _sumY = 0;
   int64_t _sumZ = 0;
