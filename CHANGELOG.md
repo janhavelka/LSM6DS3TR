@@ -137,6 +137,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `poll(nowMs, 0)` now reports `waiting` between accelerometer reference
+  readiness checks during configure, reset, boot and recovery. The status
+  read still requires a positive transaction budget.
 - Self-test now proves the current main bank, chip identity and FIFO Bypass
   before its first write. Failed preflight leaves hardware untouched; observed
   contradictions invalidate configuration provenance.

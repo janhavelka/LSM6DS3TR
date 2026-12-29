@@ -3,8 +3,8 @@
 Reviewed 2026-12-29 against [main at 87ca643](https://github.com/janhavelka/LSM6DS3TR/tree/87ca643d8f7e136b5efd53a3b279629914060ae3).
 
 **None of the original findings identifies a remaining driver bug.** A
-separate native test exposed a low-severity problem in how the driver
-reports a wait to the scheduler.
+separate native test exposed a low-severity wait reporting problem.
+[Prompt 05](prompts/README.md#maintenance-after-the-december-audit) closed it on 2026-12-29.
 
 This review covers 62 numbered entries, including overlapping reports.
 The [December audit](#december-functional-audit) raised no defect. The tables
@@ -14,9 +14,9 @@ cover [11 code findings](#original-code-audit), [12 follow-ups](#september-follo
 The [October review](#october-independent-review) also has ten unnumbered
 items, checked individually.
 
-| Keep on the work list | Decision |
+| Follow-up | Decision |
 | --- | --- |
-| [Reference wait reporting](#reference-wait-reporting) | **Open, low.** A scheduler calling `poll(now, 0)` can miss a wait hint. The driver still enforces the delay. |
+| [Reference wait reporting](#reference-wait-reporting) | **Closed, low.** Zero-budget polls now report the armed retry interval. |
 | [R1](#qualification) | Before claiming deployment readiness, qualify the actual firmware on the proposed fixture and transport. |
 | [R2](#qualification) | Keep gyro high-pass filter (HPF) output explicitly unqualified. A qualified mode would need evidence beyond the available timing tables. |
 
@@ -36,7 +36,10 @@ tells the owner that time or data must advance. A caller could schedule extra
 polls here. There was no early bus access, shortened settle interval, failed
 discard, or bad sample in the reproduction.
 
-Reproduce with [FakeBus](../test/support/FakeBus.h) and an idle, freshly bound
+### Failing trace from 2026-12-29
+
+Reproduce on [the pre-fix baseline](https://github.com/janhavelka/LSM6DS3TR/tree/b2ab4bc45e1af0367f08fd8987b49145512aa772)
+with [FakeBus](../test/support/FakeBus.h) and an idle, freshly bound
 driver. Use the default 104 Hz profile with `accelFilter.highPassSlopeEnabled`
 and `referenceEnabled` true and `hpcf = AccelHpcf::DIV_100`.
 
@@ -60,13 +63,26 @@ All four operations succeeded. As a control, during self-test restoration
 inject the miss after the final managed readback. Both budgets then reported
 true throughout the wait.
 
+### Resolution on 2026-12-29
+
 [The reference stage](../src/LSM6DS3TR.cpp#L2081-L2109) sets `_waitUntilMs`
 and enters `CONFIGURE_REFERENCE_READY`. [Zero-budget polling](../src/LSM6DS3TR.cpp#L3585-L3654)
-clears `_waiting` and omits that armed wait for these four jobs. The positive
-budget path checks the timestamp. A regression should require the same hint
-before expiry and zero callbacks for budget 0 even at expiry. The ready stage
-can read a register when due, so it cannot be treated as unconditionally
-compute-only. This review leaves driver behavior unchanged.
+used to clear the hint for these four jobs. It now compares the caller's
+time with the existing timestamp. Repeated polls cannot extend the interval.
+At or after expiry the hint clears and the status read stays pending until
+the owner grants a callback.
+
+The [native regressions](../test/test_filter_operations.cpp) observed
+`waiting == true` with both budgets at every millisecond from 1 through 10.
+At 11 ms budget zero reported false without I/O. At that same timestamp
+budget one read status once. The tests cover configure, reset, boot, recovery,
+a second miss, cancellation and deadline expiry. Self-test restoration
+remained a passing control. All 256 native tests passed.
+
+A separate before/after comparison matched all 531 fake transfers and their
+timestamps. With one injected miss, configure used 90 callbacks, reset and
+boot used 95 each, recovery used 94 and five-sample self-test used 157.
+Physical qualification remains [open](#qualification).
 
 ## December functional audit
 
@@ -141,8 +157,8 @@ For P2a, under maximum readiness delays the default-profile tests measure
 The older `+86/+87` totals belong to September. The public ceiling reserves
 `+130` across profiles. Its [fixed work](chip-reference/11_self_test_and_calibration.md)
 is 3 preflight + 8 route mask + 20 normal + 1 cleanup + 98 restoration.
-The `97` in the explanatory comment at `src/LSM6DS3TR.cpp:831` omits the
-possible held-output release. The compiled ceiling is correct.
+The corrected comment in `maximumSelfTestTransactions()` includes the possible
+held-output release in the 98 restoration callbacks. The compiled ceiling stayed unchanged.
 
 ## Retained branch findings
 
@@ -170,7 +186,7 @@ merge is indicated.
 | **M6** Sample freshness | Narrowed, fixed | At `4e0ce5f` the converted getter consumed readiness, the raw getter could repeat, and temperature lacked its own ready check. `_stepSample` now limits freshness to requested ready fields and gives direct reads none (`test_basic.cpp:1128,1157,1252`). |
 | **M7** SPI scope | Narrowed, documentation | The old README already described an injected I2C transport. Discussing silicon SPI capabilities could confuse readers, but supplied no evidence of a promised SPI API. The [support matrix](chip-reference/13_library_support_matrix.md) explicitly excludes SPI host transport. |
 | **M8** CI coverage | Narrowed, fixed | The missing IDF checker/builds were real. A search tool skipping dotfiles shows nothing about CI coverage. [CI](../.github/workflows/ci.yml) now runs checker tests and builds IDF 5.4.4 for S2 and S3. |
-| **L1** SA0 voltage | Narrowed, documentation | `Config.h:41` says tied high. `SA0_VDD` is an enum name. Read the remaining `AGENTS.md` shorthand as logic high in the I/O domain (datasheet pp. 20, 24, 39–40). Address values are correct. |
+| **L1** SA0 voltage | Narrowed, fixed | `AGENTS.md` now specifies logic high in the `VDD_IO` domain (datasheet pp. 20, 24, 39–40). The public `SA0_VDD` name and both addresses are unchanged. |
 | **L2** Consumer macros | Closed | The public header no longer undefines `DISABLED`. The consumer macro survival check is in `test_compile_contracts.cpp:6–16`. |
 | **L3** Wiring notes | Narrowed, guidance | Some wiring facts were already in the old manual. [Pin selection](chip-reference/02_pinout_and_signals.md) and [electrical limits](chip-reference/03_electrical_and_timing.md) cover CS, SA0 and pull-ups. Physical proof belongs to R1. |
 | **L4** Scaling tables | Narrowed, maintenance | The report identified possible drift between tables. Its recommendation to centralize units was reasonable. The scale checks found no wrong multiplier. See datasheet p. 21 and `test_basic.cpp:241,261,278`. |

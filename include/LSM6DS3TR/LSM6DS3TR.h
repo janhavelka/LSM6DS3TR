@@ -454,7 +454,7 @@ struct PollResult {
   JobKind kind = JobKind::NONE;  ///< Active or terminal procedure.
   OperationState state = OperationState::IDLE;  ///< Lifecycle after this poll.
   uint8_t transactionsUsed = 0;  ///< Callbacks used by this poll invocation.
-  bool waiting = false;  ///< True when time/data must advance; no hidden sleep occurs.
+  bool waiting = false;  ///< Time or data must advance. A false hint can still leave I/O pending.
 };
 
 /// @brief Passive diagnostics. Counters never gate or retry I2C.

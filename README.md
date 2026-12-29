@@ -132,7 +132,8 @@ if (imu.operationActive()) {
   // progress.transactions/progress.transactionLimit are cumulative.
   // After bounded self-test cleanup, ACTIVE plus a failed progress.status
   // exposes the primary error before a later poll performs restoration I2C.
-  // progress.waiting means time or sensor data must advance; do not busy-spin.
+  // When progress.waiting is true, allow time or sensor data to advance.
+  // With zero budget, a wait can end while the status read is still pending.
 }
 
 if (imu.resultPending()) {

@@ -827,8 +827,8 @@ uint8_t qualifiedQuantityMask(const DeviceProfile& profile) {
 uint32_t maximumSelfTestTransactions(uint16_t samples) {
   if (samples < SELF_TEST_MIN_SAMPLES || samples > SELF_TEST_MAX_SAMPLES) return 0U;
   // Each sample reserves three ready checks and one burst in four phases.
-  // Fixed work reserves the 20 normal test writes, one failure-cleanup write,
-  // route-mask proof, and the 97-callback profile restore including reference discard.
+  // Reserve 3 callbacks for preflight, 8 for route masking, 20 for normal work,
+  // 1 for cleanup and 98 for restore, including reference discard and possible held-output release.
   return 16U * (static_cast<uint32_t>(samples) + SELF_TEST_DISCARD_SAMPLES) +
          SELF_TEST_FIXED_TRANSACTIONS;
 }
@@ -3591,6 +3591,9 @@ PollResult LSM6DS3TR::poll(uint64_t nowMs, uint8_t maxTransactions) {
         _counterSetupStep < 19U && (counterProfile(target) || _timestampResetNeeded);
     const bool routeWorkPending = _job != JobKind::RECONCILE &&
         target.interrupts.enabled && _routeEnableStep < 8U;
+    const bool resetBootOrRecover = _job == JobKind::RESET || _job == JobKind::BOOT ||
+                                    _job == JobKind::RECOVER;
+    const bool profileReplay = resetBootOrRecover && _substep == 8U;
     const bool configurationCompute =
         (_step == CONFIGURE_SETTLE_ARM && !counterWorkPending &&
          (_job == JobKind::RECONCILE || !_outputMayBeHeld)) ||
@@ -3600,12 +3603,8 @@ PollResult LSM6DS3TR::poll(uint64_t nowMs, uint8_t maxTransactions) {
     if (_job == JobKind::EVENT_READ &&
         _workingResult.events.readMask == _workingResult.events.requestedMask) {
       safeComputeStep = true;
-    } else if ((_job == JobKind::CONFIGURE || _job == JobKind::RECONCILE) &&
-        configurationCompute) {
-      safeComputeStep = true;
-    } else if ((_job == JobKind::RESET || _job == JobKind::BOOT ||
-                _job == JobKind::RECOVER) &&
-               _substep == 8U && configurationCompute) {
+    } else if ((_job == JobKind::CONFIGURE || _job == JobKind::RECONCILE ||
+                profileReplay) && configurationCompute) {
       safeComputeStep = true;
     } else if ((_job == JobKind::SAMPLE ||
                 _job == JobKind::CALIBRATION) &&
@@ -3621,9 +3620,7 @@ PollResult LSM6DS3TR::poll(uint64_t nowMs, uint8_t maxTransactions) {
                   _substep == 17U) ||
                  (_substep == 100U && configurationCompute))) {
       safeComputeStep = true;
-    } else if ((_job == JobKind::RESET || _job == JobKind::BOOT ||
-                _job == JobKind::RECOVER) &&
-               _substep == 7U && _waitUntilMs == 0U) {
+    } else if (resetBootOrRecover && _substep == 7U && _waitUntilMs == 0U) {
       safeComputeStep = true;
     }
     if (safeComputeStep) {
@@ -3631,13 +3628,11 @@ PollResult LSM6DS3TR::poll(uint64_t nowMs, uint8_t maxTransactions) {
       result.transactionsUsed = 0;
       return result;
     }
-    if ((_job == JobKind::RESET || _job == JobKind::BOOT ||
-         _job == JobKind::RECOVER) &&
-        _substep == 7U) {
-      _waiting = nowMs < _waitUntilMs;
-    } else if ((_job == JobKind::SAMPLE || _job == JobKind::SELF_TEST ||
-                _job == JobKind::CALIBRATION) &&
-               _waitUntilMs != 0U) {
+    // Observe the retry timer only. Dispatching READY when due would read STATUS_REG.
+    const bool referenceReady = (_job == JobKind::CONFIGURE || profileReplay) &&
+                                _step == CONFIGURE_REFERENCE_READY;
+    if (referenceReady || (resetBootOrRecover && _substep == 7U) ||
+        _job == JobKind::SAMPLE || _job == JobKind::SELF_TEST || _job == JobKind::CALIBRATION) {
       _waiting = nowMs < _waitUntilMs;
     }
     PollResult result{};

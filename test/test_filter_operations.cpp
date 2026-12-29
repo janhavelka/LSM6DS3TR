@@ -353,6 +353,222 @@ void test_filter_reference_discards_after_readback_before_fifo_and_routes() {
   TEST_ASSERT_EQUAL_HEX8(0x34, bus.regs[0x17]);
 }
 
+// Compare the owner's progress report with the actual bus on every poll,
+// including the zero-budget polls that must leave the next read pending.
+struct ReferenceWaitRun {
+  FakeBus bus;
+  Driver driver;
+  OperationToken token;
+  JobKind kind = JobKind::NONE;
+  uint32_t limit = 0;
+  uint32_t generation = 0;
+  uint64_t started = 0;
+
+  PollResult poll(uint8_t budget) {
+    const uint32_t before = bus.transferCalls;
+    const PollResult result = driver.poll(bus.nowMs, budget);
+    TEST_ASSERT_EQUAL_UINT32(bus.transferCalls - before, result.transactionsUsed);
+    TEST_ASSERT_LESS_OR_EQUAL_UINT8(budget, result.transactionsUsed);
+    TEST_ASSERT_EQUAL_UINT32(bus.transferCalls, bus.traceCount);
+    TEST_ASSERT_EQUAL_UINT32(bus.traceCount, result.transactions);
+    TEST_ASSERT_EQUAL_UINT32(limit, result.transactionLimit);
+    TEST_ASSERT_LESS_OR_EQUAL_UINT32(limit, result.transactions);
+    TEST_ASSERT_TRUE(result.token == token && result.kind == kind);
+    if (driver.operationActive()) {
+      TEST_ASSERT_TRUE(result.state == OperationState::ACTIVE);
+      TEST_ASSERT_TRUE(driver.activeToken() == token && driver.activeJob() == kind);
+      TEST_ASSERT_EQUAL_UINT32(generation, driver.configGeneration());
+    }
+    return result;
+  }
+
+  void expectLastRead(uint8_t reg, uint16_t length) const {
+    TEST_ASSERT_TRUE(driver.operationActive());
+    TEST_ASSERT_TRUE(bus.traceCount > 0);
+    const Transfer& read = bus.trace[bus.traceCount - 1U];
+    TEST_ASSERT_TRUE(read.kind == TransferKind::WRITE_READ);
+    TEST_ASSERT_EQUAL_HEX8(reg, read.startReg);
+    TEST_ASSERT_EQUAL_UINT16(length, read.rxLength);
+    TEST_ASSERT_EQUAL_UINT64(bus.nowMs, read.atMs);
+  }
+
+  void start(JobKind job, uint32_t misses = 1U, uint64_t timeoutMs = 30000U) {
+    kind = job;
+    TEST_ASSERT_TRUE(driver.bind(makeDriverConfig(bus)).ok());
+    if (kind != JobKind::CONFIGURE) {
+      filterConfigure(driver, bus, referenceProfile());
+      bus.clearTrace();
+    }
+    generation = driver.configGeneration();
+    started = bus.nowMs;
+    const OperationTiming timing{started, started + timeoutMs};
+    Status status;
+    switch (kind) {
+      case JobKind::CONFIGURE:
+        limit = MAX_CONFIGURE_TRANSACTIONS;
+        status = driver.startConfigure(referenceProfile(), timing, token);
+        break;
+      case JobKind::RESET:
+        limit = MAX_RESET_TRANSACTIONS;
+        status = driver.startReset(timing, token);
+        break;
+      case JobKind::BOOT:
+        limit = MAX_RESET_TRANSACTIONS;
+        status = driver.startBoot(timing, token);
+        break;
+      case JobKind::RECOVER:
+        limit = MAX_RECOVER_TRANSACTIONS;
+        status = driver.startRecover(timing, token);
+        break;
+      case JobKind::SELF_TEST:
+        limit = maximumSelfTestTransactions(5);
+        status = driver.startSelfTest({5}, timing, token);
+        break;
+      default: TEST_FAIL_MESSAGE("Unexpected reference operation");
+    }
+    TEST_ASSERT_TRUE_MESSAGE(status.inProgress(), status.msg);
+    TEST_ASSERT_TRUE(token.valid());
+    TEST_ASSERT_EQUAL_UINT32(0, bus.transferCalls);
+    if (kind == JobKind::SELF_TEST) {
+      // Only the restore may consume the injected miss, never a measurement.
+      for (uint32_t i = 0; i < 1000U && filterFindRead(bus, 0x75) == bus.traceCount; ++i) {
+        poll(1);
+        ++bus.nowMs;
+      }
+      TEST_ASSERT_LESS_THAN(bus.traceCount, filterFindRead(bus, 0x75));
+    }
+    bus.notReadyStatusReads = misses;
+    for (uint32_t i = 0; i < 1000U; ++i) {
+      poll(1);
+      if (bus.notReadyStatusReads != misses) break;
+      ++bus.nowMs;
+    }
+    TEST_ASSERT_EQUAL_UINT32(misses - 1U, bus.notReadyStatusReads);
+    expectLastRead(0x1E, 1);
+    if (kind == JobKind::CONFIGURE) {
+      const size_t release = filterFindRead(bus, 0x20);
+      TEST_ASSERT_LESS_THAN(bus.traceCount, release);
+      TEST_ASSERT_EQUAL_UINT16(14, bus.trace[release].rxLength);
+    }
+  }
+
+  uint64_t arm() {
+    ++bus.nowMs;  // Fresh owner time after the last callback.
+    TEST_ASSERT_TRUE(poll(0).waiting);
+    TEST_ASSERT_TRUE(driver.operationActive());
+    return bus.nowMs;
+  }
+
+  OperationResult take() {
+    TEST_ASSERT_FALSE(driver.operationActive());
+    const OperationResult result = filterTake(driver, token);
+    TEST_ASSERT_TRUE(result.kind == kind);
+    TEST_ASSERT_EQUAL_UINT32(bus.traceCount, result.transactions);
+    TEST_ASSERT_EQUAL_UINT32(limit, result.transactionLimit);
+    return result;
+  }
+};
+
+uint64_t checkReferenceRetries(JobKind kind, uint32_t misses = 1U) {
+  ReferenceWaitRun run;
+  run.start(kind, misses);
+  FakeBus& bus = run.bus;
+  const uint64_t firstArm = run.arm();
+  for (uint32_t retry = 0; retry < misses; ++retry) {
+    const uint64_t t = retry == 0 ? firstArm : run.arm();
+    TEST_ASSERT_EQUAL_UINT32(misses - retry - 1U, bus.notReadyStatusReads);
+    // At 104 Hz the retry takes 10 ms rounded up, plus one clock tick.
+    for (uint32_t offset = 1; offset <= 10U; ++offset) {
+      bus.nowMs = t + offset;
+      const PollResult zero = run.poll(0);
+      const PollResult one = run.poll(1);
+      TEST_ASSERT_TRUE(run.driver.operationActive());
+      TEST_ASSERT_EQUAL_UINT8(0, one.transactionsUsed);
+      TEST_ASSERT_TRUE(one.waiting);
+      TEST_ASSERT_TRUE_MESSAGE(zero.waiting, "Budget 0 lost the armed reference wait");
+    }
+    bus.nowMs = t + 11U;
+    TEST_ASSERT_FALSE(run.poll(0).waiting);
+    TEST_ASSERT_TRUE(run.driver.operationActive());
+    TEST_ASSERT_EQUAL_UINT8(1, run.poll(1).transactionsUsed);
+    run.expectLastRead(0x1E, 1);
+  }
+  ++bus.nowMs;
+  TEST_ASSERT_EQUAL_UINT8(1, run.poll(1).transactionsUsed);
+  run.expectLastRead(0x28, 6);
+  const uint64_t fresh = run.arm();
+  TEST_ASSERT_EQUAL_UINT64(fresh + 11U, run.driver.validAfterUptimeMs());
+  for (uint32_t i = 0; i < 100U && run.driver.operationActive(); ++i) {
+    ++bus.nowMs;
+    run.poll(1);
+  }
+  const OperationResult result = run.take();
+  TEST_ASSERT_TRUE_MESSAGE(result.status.ok(), result.status.msg);
+  TEST_ASSERT_TRUE(result.state == OperationState::SUCCEEDED);
+  TEST_ASSERT_TRUE(result.configuration.referenceDiscardMayHaveOccurred);
+  TEST_ASSERT_TRUE(result.configuration.referenceDiscardConfirmed);
+  TEST_ASSERT_EQUAL_UINT32(run.generation + 1U, result.configuration.generation);
+  TEST_ASSERT_EQUAL_UINT32(result.configuration.generation, run.driver.configGeneration());
+  if (kind == JobKind::SELF_TEST) {
+    TEST_ASSERT_TRUE(result.selfTest.primaryStatus.ok());
+    TEST_ASSERT_TRUE(result.selfTest.restorationStatus.ok());
+  }
+  const size_t route = filterFindWrite(bus, 0x5E, 0x04);
+  TEST_ASSERT_LESS_THAN(bus.traceCount, route);
+  TEST_ASSERT_GREATER_OR_EQUAL_UINT64(fresh + 11U, bus.trace[route].atMs);
+  // Only self-test has measurement reads to exclude before profile restoration.
+  const size_t first = kind == JobKind::SELF_TEST ? filterFindRead(bus, 0x75) : 0U;
+  uint32_t checks = 0;
+  uint32_t discards = 0;
+  for (size_t i = first; i < bus.traceCount; ++i) {
+    const Transfer& read = bus.trace[i];
+    if (read.kind != TransferKind::WRITE_READ) continue;
+    if (read.startReg == 0x1E) ++checks;
+    if (read.startReg == 0x28 && read.rxLength == 6U) ++discards;
+  }
+  TEST_ASSERT_EQUAL_UINT32(misses + 1U, checks);
+  TEST_ASSERT_EQUAL_UINT32(1, discards);
+  return firstArm - run.started;
+}
+
+void test_filter_reference_wait_configure() { checkReferenceRetries(JobKind::CONFIGURE); }
+void test_filter_reference_wait_reset() { checkReferenceRetries(JobKind::RESET); }
+void test_filter_reference_wait_boot() { checkReferenceRetries(JobKind::BOOT); }
+void test_filter_reference_wait_recover() { checkReferenceRetries(JobKind::RECOVER); }
+void test_filter_reference_wait_self_test_restore() { checkReferenceRetries(JobKind::SELF_TEST); }
+void test_filter_reference_wait_two_misses() { checkReferenceRetries(JobKind::CONFIGURE, 2); }
+
+void test_filter_reference_wait_cancel_and_deadline() {
+  const uint64_t armOffset = checkReferenceRetries(JobKind::CONFIGURE);
+  for (bool cancel : {true, false}) {
+    ReferenceWaitRun run;
+    run.start(JobKind::CONFIGURE, 1, cancel ? 30000U : armOffset + 5U);
+    const uint64_t t = run.arm();
+    TEST_ASSERT_EQUAL_UINT64(run.started + armOffset, t);
+    run.bus.nowMs = t + 4U;
+    TEST_ASSERT_TRUE(run.poll(0).waiting);
+    const uint32_t before = run.bus.transferCalls;
+    run.bus.nowMs = t + 5U;
+    if (cancel) {
+      TEST_ASSERT_TRUE(run.driver.cancelActiveJob(run.bus.nowMs).ok());
+    } else {
+      const PollResult expired = run.poll(0);
+      TEST_ASSERT_TRUE(expired.state == OperationState::TIMED_OUT);
+      TEST_ASSERT_TRUE(expired.status.code == Err::DEADLINE_EXPIRED);
+      TEST_ASSERT_FALSE(expired.waiting);
+    }
+    TEST_ASSERT_EQUAL_UINT32(before, run.bus.transferCalls);
+    const OperationResult result = run.take();
+    TEST_ASSERT_TRUE(result.state == (cancel ? OperationState::CANCELLED : OperationState::TIMED_OUT));
+    TEST_ASSERT_TRUE(result.status.code == (cancel ? Err::CANCELLED : Err::DEADLINE_EXPIRED));
+    TEST_ASSERT_TRUE(result.hardwareStateMayHaveChanged);
+    TEST_ASSERT_FALSE(result.configuration.referenceDiscardMayHaveOccurred);
+    TEST_ASSERT_FALSE(result.configuration.referenceDiscardConfirmed);
+    TEST_ASSERT_EQUAL_UINT32(0, run.driver.configGeneration());
+    TEST_ASSERT_EQUAL_UINT32(run.bus.traceCount, filterFindRead(run.bus, 0x28));
+  }
+}
+
 void test_filter_reference_unready_is_bounded_and_unpublished() {
   FakeBus bus;
   Driver driver;
@@ -1087,6 +1303,13 @@ void runFilterOperationTests() {
   RUN_TEST(test_filter_calibration_rejects_non_dc_paths_without_io);
   RUN_TEST(test_filter_self_test_normalizes_and_restores_actual_hpf_profile);
   RUN_TEST(test_filter_reference_discards_after_readback_before_fifo_and_routes);
+  RUN_TEST(test_filter_reference_wait_configure);
+  RUN_TEST(test_filter_reference_wait_reset);
+  RUN_TEST(test_filter_reference_wait_boot);
+  RUN_TEST(test_filter_reference_wait_recover);
+  RUN_TEST(test_filter_reference_wait_self_test_restore);
+  RUN_TEST(test_filter_reference_wait_two_misses);
+  RUN_TEST(test_filter_reference_wait_cancel_and_deadline);
   RUN_TEST(test_filter_reference_unready_is_bounded_and_unpublished);
   RUN_TEST(test_filter_reference_fault_cancel_and_deadline_each_new_callback);
   RUN_TEST(test_filter_reference_cancel_and_deadline_after_discard_preserve_effect);

@@ -1,7 +1,7 @@
 # 05 - Correct zero-budget reference wait reporting
 
-**Status — Ready to implement in one pass.** This is a standalone maintenance
-task after prompts 01–04. The [December triage](../AUDIT_TRIAGE.md#reference-wait-reporting)
+**Implemented on 2026-12-29.** See the [execution record](README.md#maintenance-after-the-december-audit).
+The original maintenance instructions follow. The [December triage](../AUDIT_TRIAGE.md#reference-wait-reporting)
 at [3bd1d39](https://github.com/janhavelka/LSM6DS3TR/commit/3bd1d39bb90f7266ab4b5c6e9737718b15c45561)
 records the reproduction. Use the actual synchronized branch tip for execution.
 

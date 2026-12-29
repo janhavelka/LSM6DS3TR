@@ -177,7 +177,8 @@ struct Status {
 
 ## LSM6DS3TR-C Driver Requirements
 
-- I2C address configurable: 0x6A (SA0=GND) or 0x6B (SA0=VDD).
+- The I2C address is configurable. SA0 low selects `0x6A` and SA0 high in
+  the `VDD_IO` domain selects `0x6B`.
 - `startProbe()` checks WHO_AM_I (expect 0x6A) at the configured address.
   `startConfigure()` repeats identity validation before its first write.
 - A positive WHO_AM_I mismatch from probe, configure, reset, boot, reconcile,

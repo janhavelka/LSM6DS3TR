@@ -3,11 +3,18 @@
 ## Maintenance after the December audit
 
 **[05 - Correct zero-budget reference wait reporting](05_reference_wait_reporting.md)**
-is ready to implement in one pass. It covers the
-[reproduced wait indication](../AUDIT_TRIAGE.md#reference-wait-reporting),
-its native regressions, the self-test callback comment and SA0 wording.
-It has its own verification instructions and requires independent subagent
-review and a lead self-audit. Physical qualification remains separate.
+was implemented on 2026-12-29 from synchronized `main` at `b2ab4bc`.
+The [before and after traces](../AUDIT_TRIAGE.md#reference-wait-reporting)
+show the corrected wait hint during configure, reset, boot and recovery.
+The self-test callback comment and SA0 voltage wording were also corrected.
+
+Seven new native tests cover the four operations, self-test restoration,
+the third readiness check and cancellation or timeout during the wait.
+The native suite passed **256/256**. Local checks also passed for timing,
+metadata, chip references, CLI and IDF contracts, the three IDF checker tests,
+18 host HIL runner tests, strict Doxygen and the fresh package (37 files,
+20 linked documents). No fixture was used. R1 physical qualification stays
+open and R2 gyro HPF output remains unqualified.
 
 ## Optional feature implementation sequence for 01–04
 
