@@ -155,15 +155,15 @@ this with a monitor that momentarily asserts the boot straps.
 
 ## Retained Physical Evidence
 
-Only the most recent campaign is retained here, and the `Tested source` row
-below is the exact revision it validates. Older
+The most recent campaign is summarized here. The firmware banner and the
+subsequent source commit are recorded separately. Older
 per-release run logs are not evidence for today's code; their results are
 summarized per version in
 [CHANGELOG.md](https://github.com/janhavelka/LSM6DS3TR/blob/main/CHANGELOG.md)
 and their full text remains in Git history. Do not append a new block per run -
 replace this one.
 
-### Retained: ESP32-S2 expanded campaign at `1419ea2`
+### ESP32-S2 expanded campaign
 
 | Item | Value |
 | --- | --- |
@@ -171,13 +171,12 @@ replace this one.
 | Fixture | ESP32-S2 native-TinyUSB, 4 MB flash, no PSRAM |
 | Sensor | address `0x6A`, SDA GPIO 8, SCL GPIO 9, 400 kHz, 50 ms callback timeout |
 | Runtime | Arduino-ESP32 3.3.11, bundled ESP-IDF 5.5.5 |
-| Tested source | [`1419ea2`](https://github.com/janhavelka/LSM6DS3TR/commit/1419ea2a50b56e04875cf4a7268661ffc8f01165) |
+| Firmware banner | [`40ba050` with local changes](https://github.com/janhavelka/LSM6DS3TR/blob/08ae29581529434750785b35d7b49ac6de5687e3/docs/HIL_VALIDATION.md#L163-L165) |
+| Tested changes committed after the run | [`1419ea2`](https://github.com/janhavelka/LSM6DS3TR/commit/1419ea2a50b56e04875cf4a7268661ffc8f01165) |
 
-`1419ea2` precedes the v2.1.0 release tag (`08ae295`); it is not the release
-commit. The driver core and example ESP32 HAL transport have changed since
-this campaign (see `[Unreleased]` in
-[CHANGELOG.md](https://github.com/janhavelka/LSM6DS3TR/blob/main/CHANGELOG.md)).
-No physical campaign has been run against the current `main`.
+The campaign preceded both the commit and the v2.1.0 release tag (`08ae295`).
+The driver core and example ESP32 HAL transport have since changed. This
+record provides no physical validation of current `main`.
 
 The campaign completed every profile, sampling, stress, cancellation,
 diagnostic, invalidation, reconciliation, FIFO-purge, power-down, reset, boot,
@@ -191,8 +190,9 @@ Coverage limits of this run, stated explicitly:
 - Both accelerometer calibration forms were skipped because no validated `+Z`
   gravity fixture was available. This run makes no physical
   accelerometer-calibration or mounting-transform claim.
-- No one-hour owner soak was run on the ESP32-S2 fixture. The most recent
-  passing soak is the ESP32-S3 run recorded in the 2.1.0 changelog entry.
+- No one-hour owner soak was run on the ESP32-S2 fixture. The retained
+  [ESP32-S3 soak](https://github.com/janhavelka/LSM6DS3TR/blob/08ae29581529434750785b35d7b49ac6de5687e3/docs/HIL_VALIDATION.md#L236-L243)
+  passed on `94126c8`.
 - Contradictory-FIFO and injected self-test-failure branches remain native
   fault-injection checks; a fixture cannot safely force those internal faults.
 
@@ -208,9 +208,9 @@ host, not a claim about one particular project:
   meet those two bounds;
 - an all-quantity IMU sample yields seven scalar readings, which must fit the
   host's per-device result capacity;
-- the driver advances on one callback per owner turn and owns no task, lock,
-  retry, health policy, or bus recovery, so it drops into a single-owner
-  transport task without inverting control;
+- the owner can limit each turn to one callback by calling `poll(nowMs, 1)`
+  once. A larger budget allows multiple callbacks. Tasks, locking, retries,
+  health policy and bus recovery belong to the owner.
 - driver and result objects are fixed-size, so a host that forbids steady-state
   allocation can size them statically.
 

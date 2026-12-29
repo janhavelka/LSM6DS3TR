@@ -3,6 +3,9 @@
 Review date: 2026-10-23. Reviewed current `main`:
 `513c5641d9b7dda63fddc27267ea62aa8d03ff93`.
 
+> See the [December triage](AUDIT_TRIAGE.md#retained-branch-findings) for
+> corrections to the original H/M/L claims and the remaining R1/R2 work.
+
 ## Decision
 
 There is no implementation patch stranded on the unmerged exploration branch.
@@ -66,7 +69,7 @@ implementation quoted by the report.
 | H5: reset/boot sequencing | Resolved in software. `_stepResetBoot` at `src/LSM6DS3TR.cpp:1244` proves bank/identity, applies required sensor modes, issues the command, arms a fresh post-write inaccessible interval, bounds command polls, and reapplies/verifies the profile. `test/test_basic.cpp:1405`, `:1458`, `:1556`, and `:1612` cover order, waits, failures, and ceilings. Physical current-firmware evidence remains R1. |
 | H6: narrow statuses | Resolved by the version-2 status contract in `include/LSM6DS3TR/Status.h:11`: deadlines, stale/pending results, unknown/mismatched configuration, settling, unsupported profiles, indeterminate effects, and typed transport failures are explicit. The old managed-health policy is deliberately outside the driver. |
 | H7: blocking FIFO drain | Resolved in software by prompt 01's bounded owner-polled acquisition and separate destructive purge. `startFifoRead` retains caller-buffer, pattern, effect and deadline evidence; `startFifoPurge` remains maintenance. Their fault/limit/cancel regressions and exact revision evidence are recorded under R2; physical qualification is separate. |
-| H8: no hardware evidence | Historical statement no longer literally true: `docs/HIL_VALIDATION.md:165` records an S2 campaign at `1419ea2`, and earlier S3 evidence is indexed by the guide/changelog. Neither qualifies current main. Fault injection, alternate strap, mounting, and load limitations remain explicit; see R1. |
+| H8: no hardware evidence | The [HIL guide](HIL_VALIDATION.md#retained-physical-evidence) records an S2 candidate later committed as `1419ea2` and links the earlier S3 soak. Neither qualifies current main. See R1 for remaining fixture work. |
 | M1: unused tick timestamp | Superseded by `poll(nowMs, maxTransactions)` and caller-specified absolute operation timing; the old ignored timestamp API is absent. `test/test_basic.cpp:499`, `:587`, and `:1163` verify deadline/settling/readiness behavior. |
 | M2: copyable driver | Resolved by deleted copy/move and compile-time assertions in `test/test_compile_contracts.cpp:46` onward. |
 | M3: Arduino timeout detail loss | Resolved for the maintained single-owner adapter: `examples/common/I2cTransport.h` uses native HAL return status for combined reads/writes, preserving timeout/raw detail. `docs/CODE_AUDIT.md` section 1.3 explains the remaining SDK semaphore ownership assumption; arbitrary concurrent SDK use is not promised bounded. |
@@ -88,7 +91,7 @@ implementation quoted by the report.
 Owner: fixture/application integration. Run the supported targeted CLI campaign
 and owner soak from [HIL validation](HIL_VALIDATION.md) on the exact proposed
 firmware. Record commit, build identity, transport/platform, strap, wiring,
-sensor and profile. The retained S2 `1419ea2` campaign predates changes to the
+sensor and profile. The retained S2 campaign predates changes to the
 core and HAL adapter and explicitly skipped accelerometer calibration without
 a validated +Z fixture; it did not include an S2 hour soak.
 

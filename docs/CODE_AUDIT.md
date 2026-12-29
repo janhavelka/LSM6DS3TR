@@ -1,5 +1,11 @@
 # Code Audit Verification And Remediation Report — 2026-09-08
 
+> Historical report. The [December triage](AUDIT_TRIAGE.md#original-code-audit)
+> checks each finding against the later driver, including revised timing,
+> callback counts and acknowledgement effects. The separate
+> [reference wait issue](AUDIT_TRIAGE.md#reference-wait-reporting) concerns
+> a different path from 2.3.
+
 All 11 findings have been independently checked against the synchronized
 codebase. Ten were valid historical defects and one (3.1) was partly correct.
 Their original defects were already addressed, but the deeper review of **2.4

@@ -348,10 +348,10 @@ terminal authentication/tooling. Never publish a release/tag merely to run CI.
 
 Update public Doxygen, README, maintained topics/support matrix, CHANGELOG
 `[Unreleased]`, audit R2 and this status table with actual scope, resolution SHA,
-tests and outstanding physical evidence. Current
-`tools/check_chip_docs_coverage.py` deliberately expects the FIFO support row
-to say unsupported; replace that assertion with accurate granular expectations
-when behavior changes and extend coverage rather than disabling the check.
+tests and outstanding physical evidence. The support checks in
+`tools/check_chip_docs_coverage.py` distinguish implemented FIFO features
+from unsupported modes and outstanding hardware qualification. Keep those
+checks aligned with the [support matrix](../chip-reference/13_library_support_matrix.md).
 Update AGENTS' explicit unsupported statements only when the corresponding
 complete feature exists. Generated version headers stay generated; decide
 SemVer from the actual compatible/breaking API change, without inventing a

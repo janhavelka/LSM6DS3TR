@@ -4,6 +4,10 @@
 
 No hard functional bug was confirmed in the paths reviewed. No code change is recommended on this evidence.
 
+> The [December 29 recheck](AUDIT_TRIAGE.md#december-functional-audit)
+> preserves this result for the cases exercised and documents a separate
+> [zero-budget wait indication](AUDIT_TRIAGE.md#reference-wait-reporting).
+
 ## Scope and evidence
 
 Framework-neutral C++ driver configuration, lifecycle and operation engine, direct acquisition and scaling, calibration and self-test, typed FIFO and counter acquisition, interrupts and diagnostic paths. Shared CLI deadline calculations and native verification coverage.

@@ -28,10 +28,15 @@ README, guide, and <a href="../CHANGELOG.md">changelog</a> in the same change.
 
 ## Repository-Only Audit Material
 
+- [Finding-by-finding triage](https://github.com/janhavelka/LSM6DS3TR/blob/main/docs/AUDIT_TRIAGE.md)
+  separates open work, corrected claims and historical fixes. It includes a
+  reproduction of the reference-filter wait reporting issue.
+- [December functional audit](https://github.com/janhavelka/LSM6DS3TR/blob/main/docs/functional-audit-2026-12-25.md)
+  records the scope and limits of the December 25 native review.
 - [Optional feature implementation prompts](https://github.com/janhavelka/LSM6DS3TR/blob/main/docs/prompts/README.md):
   ordered instructions for audit R2 FIFO, fourth-dataset, interrupt and filter
-  work, with source evidence, regression criteria and CI closeout. These are
-  repository-only instructions; the features remain unimplemented.
+  work, with source evidence, regression criteria and CI closeout. All four
+  software scopes are implemented. Physical qualification remains open.
 - [Retained branch review](https://github.com/janhavelka/LSM6DS3TR/blob/main/docs/RETAINED_BRANCH_AUDIT.md):
   historical audit/port dispositions, current capability limits, remaining
   physical qualification, and the retain/retire workflow.
